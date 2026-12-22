@@ -3,3 +3,12 @@ impactsim_module_library(impactsim_core
     MODULES core/Core.cppm core/Math.cppm core/Signal.cppm core/Image.cppm
     SOURCES core/Signal.cpp core/Image.cpp)
 target_link_libraries(impactsim_core PUBLIC Threads::Threads)
+
+impactsim_module_library(impactsim_model
+    MODULES model/Model.cppm
+    SOURCES model/Mesh.cpp model/Vehicle.cpp model/Scene.cpp)
+target_link_libraries(impactsim_model PUBLIC impactsim_core)
+
+add_executable(impactsim app/Main.cpp)
+set_target_properties(impactsim PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
+target_link_libraries(impactsim PRIVATE impactsim_model impactsim_core impactsim_warnings)
