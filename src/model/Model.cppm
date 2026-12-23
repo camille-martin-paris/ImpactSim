@@ -33,6 +33,8 @@ Material aluminium();        ///< cast aluminium of the powertrain
 Material glass();            ///< laminated safety glass
 Material polymer();          ///< polypropylene of bumper fascias
 Material rubber();           ///< a tyre, as an equivalent membrane
+Material stainlessSteel();   ///< austenitic 304 sheet, annealed
+Material glassFibre();       ///< glass-reinforced polyester of a moulded underbody
 }  // namespace materials
 
 // ----------------------------------------------------------------------------------------------------------------- mesh
@@ -40,7 +42,7 @@ Material rubber();           ///< a tyre, as an equivalent membrane
 enum class PartKind : std::uint8_t { panel, structure, glass, fascia, powertrain, tyre, rim, light, underbody };
 
 /// How the renderer textures a part in its realistic mode.
-enum class Surface : std::uint8_t { paint, metal, glass, plastic, rubber, light };
+enum class Surface : std::uint8_t { paint, metal, glass, plastic, rubber, light, stainless };
 
 struct Part {
     std::string name;
@@ -93,7 +95,8 @@ std::string toWavefrontObj(const Mesh& mesh, std::span<const Vec3> positions = {
 
 // -------------------------------------------------------------------------------------------------------------- vehicle
 
-enum class VehicleKind : int { cityCar = 0, sedan = 1, suv = 2, van = 3 };
+enum class VehicleKind : int { cityCar = 0, sedan = 1, suv = 2, van = 3, delorean = 4 };
+inline constexpr int vehicleKindCount = 5;
 
 /// The dimensions a vehicle is generated from, in metres and kilograms.
 struct VehicleSpec {
@@ -111,6 +114,10 @@ struct VehicleSpec {
     double deckHeight = 1.0;     ///< height of the boot lid, or of the tail for a one-box or two-box body
     double tumblehome = 0.22;    ///< inward lean of the side glass, m per m
     double wheelRadius = 0.32, wheelWidth = 0.21;
+    double rearWheelRadius = 0, rearWheelWidth = 0;  ///< 0: as at the front
+    bool rearEngine = false;     ///< the powertrain sits over and behind the rear axle
+    double seatHeight = 0;       ///< hip point above the floor; 0: from the height of the vehicle
+    double seatBackAngle = 22;   ///< recline of the seat backs from vertical, degrees
     double mass = 1450;          ///< kerb mass
     double powertrainMass = 190;
     std::array<float, 3> colour{0.62f, 0.07f, 0.08f};

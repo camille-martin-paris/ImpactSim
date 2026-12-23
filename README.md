@@ -11,7 +11,8 @@ articulés, un rendu Vulkan et une interface servie par [WebFront](https://githu
 ## Utiliser
 
 ```sh
-build/release/bin/impactsim            # l'interface, dans le navigateur du système
+build/release/bin/impactsim            # l'interface, dans sa fenêtre
+build/release/bin/impactsim --browser  # ou dans le navigateur du système
 build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv mesures.csv
 build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
 ```
@@ -128,8 +129,11 @@ Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslan
 
 ## Interface
 
-L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans le navigateur du système (`--no-browser` pour
-ne pas l'ouvrir, `--port <n>` pour choisir le port). La page ne calcule rien : elle choisit l'essai, tient l'horloge de la
+L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans une fenêtre qui lui est propre : WebView2 sous
+Windows, WKWebView sous macOS, WebKitGTK 6.0 sous Linux (paquet `libwebkitgtk-6.0-dev` à la construction). `--browser`
+l'ouvre dans le navigateur du système, `--serve` la sert sans rien ouvrir, `--port <n>` choisit le port. Sans moteur de
+fenêtre à la construction, ou sans affichage à l'exécution, le navigateur du système prend le relais et le programme le
+dit. La page ne calcule rien : elle choisit l'essai, tient l'horloge de la
 lecture et demande une image à la fois par le pont de WebFront (`view.render`), ce qui règle le débit sur ce que la
 machine sait dessiner. Le calcul tourne sur un fil d'exécution, le rendu sur un autre ; les images entre deux instants
 enregistrés (un par milliseconde) sont interpolées.

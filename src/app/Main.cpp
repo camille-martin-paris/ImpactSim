@@ -11,7 +11,8 @@ using namespace impactsim;
 
 // The interface, served by app/Host.cpp (declared in app/Backend.hpp, which this unit of modules does not include).
 namespace impactsim::app {
-int serve(const std::string& port, bool openBrowser, const std::string& interfaceDirectory);
+enum class Display : int { window, browser, none };
+int serve(const std::string& port, Display display, const std::string& interfaceDirectory);
 }
 
 namespace {
@@ -25,9 +26,9 @@ std::optional<Kind> parseKind(std::string_view text, int count) {
 }
 
 int usage() {
-    std::println("usage: impactsim [ui] [--port <n>] [--no-browser] [--ui <directory>]    the interface, in the browser");
+    std::println("usage: impactsim [ui] [--browser | --serve] [--port <n>] [--ui <directory>]    the interface: in its window, in the browser, or only served");
     std::println("       impactsim model|run|render [options]");
-    std::println("  --vehicle cityCar|sedan|suv|van");
+    std::println("  --vehicle cityCar|sedan|suv|van|delorean");
     std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
     std::println("  --speed <km/h>  --mesh <metres>  --duration <seconds>");
@@ -45,20 +46,22 @@ int usage() {
 
 int main(int argc, char** argv) {
     const std::vector<std::string_view> arguments(argv + 1, argv + argc);
-    if (arguments.empty() || arguments[0] == "ui") {
+    if (arguments.empty() || arguments[0] == "ui" || arguments[0].starts_with("--")) {
         std::string port, directory;
-        bool browser = true;
-        for (std::size_t i = 1; i < arguments.size(); ++i) {
+        app::Display display = app::Display::window;
+        for (std::size_t i = !arguments.empty() && arguments[0] == "ui" ? 1 : 0; i < arguments.size(); ++i) {
             if (arguments[i] == "--port" && i + 1 < arguments.size())
                 port = arguments[++i];
             else if (arguments[i] == "--ui" && i + 1 < arguments.size())
                 directory = arguments[++i];
-            else if (arguments[i] == "--no-browser")
-                browser = false;
+            else if (arguments[i] == "--browser")
+                display = app::Display::browser;
+            else if (arguments[i] == "--serve" || arguments[i] == "--no-browser")
+                display = app::Display::none;
             else
                 return usage();
         }
-        return app::serve(port, browser, directory);
+        return app::serve(port, display, directory);
     }
     if ((arguments[0] != "model" && arguments[0] != "run" && arguments[0] != "render"))
         return usage();
@@ -70,7 +73,7 @@ int main(int argc, char** argv) {
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
         if (arguments[i] == "--vehicle") {
-            const auto kind = parseKind<VehicleKind>(value(), 4);
+            const auto kind = parseKind<VehicleKind>(value(), vehicleKindCount);
             if (!kind)
                 return usage();
             scenario.vehicle = *kind;

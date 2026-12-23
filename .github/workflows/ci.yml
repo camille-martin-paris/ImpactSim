@@ -31,8 +31,10 @@ jobs:
         run: |
           set -eu
           apt-get update
-          # A software Vulkan driver, so that the renderer is exercised here too.
-          apt-get install -y --no-install-recommends ninja-build wget git curl ca-certificates libvulkan1 mesa-vulkan-drivers
+          # A software Vulkan driver, so that the renderer is exercised here too; WebKitGTK for the window of the interface,
+          # and a display without a screen to open it on.
+          apt-get install -y --no-install-recommends ninja-build wget git curl ca-certificates libvulkan1 mesa-vulkan-drivers \
+            pkg-config libwebkitgtk-6.0-dev xvfb xauth procps
           archive="${RUNNER_TEMP}/cmake.tar.gz"
           wget -q -O "$archive" "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"
           echo "${CMAKE_LINUX_SHA256}  ${archive}" | sha256sum -c -
@@ -51,6 +53,19 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: The renderer drew, on the software driver
         run: build/bin/render_tests | grep 'render[:] drawing on'
+      - name: The interface opens in its own window
+        run: |
+          set -u
+          xvfb-run -a build/bin/impactsim --port 9321 > window.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            grep -q "interface connected" window.log && break
+            sleep 1
+          done
+          pkill -INT -x impactsim || true
+          wait || true
+          cat window.log
+          grep -q "interface connected" window.log
+          if grep -q -E "browser of the system|system browser" window.log; then echo "the window was not used"; exit 1; fi
       - name: Cache statistics
         if: always()
         run: cppmcache -s || true

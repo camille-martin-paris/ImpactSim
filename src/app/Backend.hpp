@@ -50,7 +50,14 @@ private:
     std::unique_ptr<State> state;
 };
 
-/// Serves the interface until the program is interrupted. Returns the exit code.
-int serve(const std::string& port, bool openBrowser, const std::string& interfaceDirectory);
+/// Where the interface is shown.
+enum class Display : int {
+    window,   ///< a window of its own; the browser of the system when this session cannot open one
+    browser,  ///< the browser of the system
+    none,     ///< nowhere: the interface is only served
+};
+
+/// Serves the interface until its window is closed or the program is interrupted. Returns the exit code.
+int serve(const std::string& port, Display display, const std::string& interfaceDirectory);
 
 }  // namespace impactsim::app

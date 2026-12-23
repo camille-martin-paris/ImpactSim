@@ -14,6 +14,8 @@ Material aluminium() { return {"cast aluminium", 2700, 70e9, 0.33, 240e6, 0.6e9}
 Material glass() { return {"laminated glass", 2500, 70e9, 0.22, 60e6, 0.0, 0.004, true}; }
 Material polymer() { return {"polypropylene", 950, 1.6e9, 0.40, 28e6, 0.05e9}; }
 Material rubber() { return {"tyre", 1150, 0.08e9, 0.45, 12e6, 0.02e9}; }
+Material stainlessSteel() { return {"stainless steel 304", 7900, 193e9, 0.29, 230e6, 2.0e9}; }
+Material glassFibre() { return {"glass-reinforced polyester", 1700, 9e9, 0.30, 90e6, 0.4e9}; }
 }  // namespace materials
 
 std::uint32_t Mesh::addNode(const Vec3& position, std::uint8_t nodeFlags) {
@@ -88,6 +90,7 @@ std::string_view name(VehicleKind kind) {
     case VehicleKind::sedan: return "sedan";
     case VehicleKind::suv: return "suv";
     case VehicleKind::van: return "van";
+    case VehicleKind::delorean: return "delorean";
     }
     return "sedan";
 }

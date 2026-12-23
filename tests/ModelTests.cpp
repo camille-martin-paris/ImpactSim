@@ -10,7 +10,7 @@ int main() {
     testing::Suite suite("model");
 
     suite.test("every vehicle is a sound mesh with the mass of its specification", [&] {
-        for (const VehicleKind kind : {VehicleKind::cityCar, VehicleKind::sedan, VehicleKind::suv, VehicleKind::van}) {
+        for (const VehicleKind kind : {VehicleKind::cityCar, VehicleKind::sedan, VehicleKind::suv, VehicleKind::van, VehicleKind::delorean}) {
             const VehicleSpec spec = vehicleSpec(kind);
             const Vehicle vehicle = buildVehicle(spec);
             const Mesh& mesh = vehicle.mesh;
