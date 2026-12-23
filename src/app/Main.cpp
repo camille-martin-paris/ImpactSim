@@ -37,7 +37,8 @@ int usage() {
     std::println("  --dummies <file>  positions of the bodies of the dummies, frame by frame, as CSV");
     std::println("  --injuries <file>  time histories measured on the dummies, as CSV");
     std::println("render: --png <file> [--time <s>] [--mode wireframe|hiddenLine|shaded|plasticStrain|stress|deformation|xray|realistic]");
-    std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>]");
+    std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>] [--no-obstacle]");
+    std::println("        [--sequence <n>]   n pictures from the start to --time, numbered");
     std::println("  --unbelted  --no-airbag  --no-passenger");
     return 2;
 }
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
     std::string objPath, csvPath, dummyPath, injuryPath, pngPath;
     RenderOptions view;
     double viewTime = 0.06;
+    int sequence = 1;
     std::optional<double> speed, duration;
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
@@ -99,6 +101,10 @@ int main(int argc, char** argv) {
             speed = kilometresPerHour(std::atof(std::string(value()).c_str()));
         } else if (arguments[i] == "--duration") {
             duration = std::atof(std::string(value()).c_str());
+        } else if (arguments[i] == "--sequence") {
+            sequence = std::clamp(std::atoi(std::string(value()).c_str()), 1, 600);
+        } else if (arguments[i] == "--no-obstacle") {
+            view.obstacle = false;
         } else if (arguments[i] == "--png") {
             pngPath = value();
         } else if (arguments[i] == "--time") {
@@ -155,36 +161,52 @@ int main(int argc, char** argv) {
             std::println(std::cerr, "cannot render: {}", renderer.error());
             return 1;
         }
+        // One picture at the instant asked, or a sequence of them from the start to that instant.
         scenario.duration = std::clamp(viewTime, 0.0, scenario.duration);
         Simulation simulation(scenario);
         while (simulation.advance(0.5))
             ;
-        const Frame& frame = simulation.frames().back();
-        std::vector<OccupantFrame> occupants;
+        const std::vector<Frame>& frames = simulation.frames();
+        std::vector<Occupant> dummies;
         const std::array setups{scenario.driver, scenario.passenger};
         for (std::size_t seat = 0; seat < setups.size(); ++seat)
             if (setups[seat].present) {
-                Occupant occupant(simulation.scene(), seat, setups[seat]);
-                occupant.follow(simulation.frames());
-                occupants.push_back(occupant.frames().back());
+                dummies.emplace_back(simulation.scene(), seat, setups[seat]);
+                dummies.back().follow(frames);
             }
-        // Aim at the middle of the vehicle as it is now.
-        Vec3 low{1e9, 1e9, 1e9}, high{-1e9, -1e9, -1e9};
-        for (const Vec3f& p : frame.positions) {
-            low = {std::min(low.x, double{p.x}), std::min(low.y, double{p.y}), std::min(low.z, double{p.z})};
-            high = {std::max(high.x, double{p.x}), std::max(high.y, double{p.y}), std::max(high.z, double{p.z})};
+        const auto centreOf = [](const Frame& frame) {
+            Vec3 low{1e9, 1e9, 1e9}, high{-1e9, -1e9, -1e9};
+            for (const Vec3f& p : frame.positions) {
+                low = {std::min(low.x, double{p.x}), std::min(low.y, double{p.y}), std::min(low.z, double{p.z})};
+                high = {std::max(high.x, double{p.x}), std::max(high.y, double{p.y}), std::max(high.z, double{p.z})};
+            }
+            return (low + high) * 0.5;
+        };
+        // A single picture aims at the vehicle as it is; a sequence keeps the camera still, between where the vehicle
+        // starts and where it ends.
+        view.camera.target = sequence > 1 ? (centreOf(frames.front()) + centreOf(frames.back())) * 0.5 : centreOf(frames.back());
+        const std::filesystem::path path(pngPath);
+        double spent = 0;
+        Image image;
+        for (int picture = 0; picture < std::max(sequence, 1); ++picture) {
+            const std::size_t index = sequence > 1 ? (frames.size() - 1) * static_cast<std::size_t>(picture) / static_cast<std::size_t>(sequence - 1) : frames.size() - 1;
+            std::vector<OccupantFrame> occupants;
+            for (const Occupant& dummy : dummies)
+                occupants.push_back(dummy.frames()[std::min(index, dummy.frames().size() - 1)]);
+            const auto started = std::chrono::steady_clock::now();
+            image = renderer->draw({&simulation.scene(), &frames[index], simulation.triangleFailure(), occupants}, view);
+            spent += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            std::filesystem::path target = path;
+            if (sequence > 1)
+                target.replace_filename(std::format("{}-{:03}{}", path.stem().string(), picture, path.extension().string()));
+            const std::vector<std::uint8_t> bytes = target.extension() == ".jpg" ? encodeJpeg(image, 85) : encodePng(image);
+            if (image.empty() || !writeFile(target, bytes)) {
+                std::println(std::cerr, "cannot write {}", target.string());
+                return 1;
+            }
         }
-        view.camera.target = (low + high) * 0.5;
-        const auto started = std::chrono::steady_clock::now();
-        const Image image = renderer->draw({&simulation.scene(), &frame, simulation.triangleFailure(), occupants}, view);
-        const double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        const std::vector<std::uint8_t> png = pngPath.ends_with(".jpg") ? encodeJpeg(image, 85) : encodePng(image);
-        if (image.empty() || !writeFile(pngPath, png)) {
-            std::println(std::cerr, "cannot write {}", pngPath);
-            return 1;
-        }
-        std::println("{} at {:.0f} ms, {} view, {} x {}, drawn in {:.0f} ms on {}", name(scenario.kind), frame.time * 1000, name(view.mode), image.width,
-                     image.height, spent * 1000, renderer->device());
+        std::println("{} up to {:.0f} ms, {} view, {} x {}, {} picture(s) drawn in {:.0f} ms each on {}", name(scenario.kind), frames.back().time * 1000,
+                     name(view.mode), image.width, image.height, std::max(sequence, 1), spent * 1000 / std::max(sequence, 1), renderer->device());
         return 0;
     }
 
