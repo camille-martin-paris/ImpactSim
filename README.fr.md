@@ -5,11 +5,6 @@
 Simulation open source de chocs de véhicules, en C++23 avec modules : quatre méthodes de calcul, des mannequins
 articulés, un rendu Vulkan et une interface servie par [WebFront](https://github.com/BareNative/WebFront).
 
-![Une DeLorean DMC-12 contre un mur rigide à 50 km/h, au ralenti : vue réaliste et contrainte de von Mises](docs/delorean.gif)
-
-*Une DeLorean DMC-12 contre un mur rigide à 50 km/h, calculée par éléments finis explicites : 110 ms de choc au ralenti,
-en vue réaliste et en contrainte de von Mises.*
-
 ![L'interface d'ImpactSim : choc frontal décalé d'un SUV, mannequins et critères lésionnels](docs/interface.jpg)
 
 > **Outil pédagogique.** Les modèles sont simplifiés et n'ont été validés contre aucun essai réel. Les résultats donnent
@@ -21,7 +16,7 @@ ImpactSim montre ce qui se passe pendant le dixième de seconde d'un choc : comm
 l'énergie, ce que subissent les occupants. Le programme tient en un exécutable, sans installation ni dépendance à
 l'exécution autre qu'un pilote Vulkan, et s'adresse à l'enseignement, à la vulgarisation et à la curiosité.
 
-- **Un essai en quelques clics** : six configurations d'essai, cinq véhicules, la vitesse, le recouvrement, les
+- **Un essai en quelques clics** : six configurations d'essai, quatre véhicules, la vitesse, le recouvrement, les
   occupants et leurs retenues.
 - **Quatre méthodes de calcul** sur le même scénario, des éléments finis explicites au modèle à trois masses, pour
   comparer ce que chacune voit et ce qu'elle coûte.
@@ -40,13 +35,13 @@ Vulkan ; les encodeurs d'images, les filtres de mesure, les solveurs et les test
 build/release/bin/impactsim            # l'interface, dans sa fenêtre
 build/release/bin/impactsim --browser  # ou dans le navigateur du système
 build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv mesures.csv
-build/release/bin/impactsim render --vehicle delorean --time 0.09 --mode realistic --png choc.png
+build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
 ```
 
 Dans l'interface :
 
 - **Essai** : six configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
-  recouvrement, poteau frontal, poteau latéral, mur oblique), cinq véhicules, quatre méthodes de calcul, vitesse,
+  recouvrement, poteau frontal, poteau latéral, mur oblique), quatre véhicules, quatre méthodes de calcul, vitesse,
   recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
 - **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
   décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
@@ -89,7 +84,7 @@ vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
 | `src/app` | l'exécutable `impactsim` : ligne de commande, moteur de l'interface (`Backend`), hôte WebFront (`Host.cpp`) |
 | `ui` | l'interface : HTML, CSS et JavaScript sans dépendance ni étape de construction, embarqués dans l'exécutable |
 | `tests` | suites de tests, sans bibliothèque tierce |
-| `tools` | compilation des shaders, animation de cette page |
+| `tools` | compilation des shaders, animations |
 | `cmake` | `import std;`, cache de compilation, avertissements |
 
 ## Méthodes de calcul
@@ -127,11 +122,6 @@ traverse de pare-chocs, un tablier, un groupe motopropulseur, quatre roues, deux
 | `sedan` | 4,60 m | 1 450 kg | berline trois volumes |
 | `suv` | 4,65 m | 1 850 kg | caisse haute, grandes roues |
 | `van` | 4,95 m | 2 050 kg | fourgon |
-| `delorean` | 4,27 m | 1 233 kg | DeLorean DMC-12 : panneaux en inox brossé sur une coque en composite, châssis-poutre qui se divise en deux longerons arrière, moteur derrière l'essieu arrière qui porte la majeure partie du poids, portes papillon et barre de toit centrale, persiennes sur la lunette, boucliers gris, bande noire de flanc, roues de 14 pouces à l'avant et de 15 à l'arrière, sièges bas et inclinés |
-
-La DeLorean reprend les cotes publiées de la voiture ; le reste est tracé d'après photographies. Comme les autres
-véhicules, elle est maillée à 10 cm par défaut et plus finement sur demande (`--mesh 0.06`, la maille de l'animation
-ci-dessus) : la silhouette et les pièces sont reconnaissables, sans le détail d'un modèle de CAO.
 
 ## Mannequins
 
@@ -163,17 +153,17 @@ sur macOS) ; la construction ne demande ni SDK ni pilote, seuls les en-têtes Kh
 | `shaded` | ombrage à facettes, une couleur par pièce |
 | `plasticStrain`, `stress`, `deformation` | cartes de couleurs à bandes : déformation plastique, contrainte de von Mises, déplacement par rapport à l'habitacle |
 | `xray` | caisse translucide sur la structure et les occupants |
-| `realistic` | peinture, inox brossé, vitrages, pneus et bitume texturés, soleil et ombres portées |
+| `realistic` | peinture, vitrages, pneus et bitume texturés, soleil et ombres portées |
 
 ```sh
 build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mode realistic --png choc.png
 ```
 
 `--sequence <n>` écrit n images du début du choc à l'instant demandé ; `tools/make-animation.py` (qui demande Pillow)
-s'en sert pour assembler l'animation de cette page :
+s'en sert pour assembler l'une animation :
 
 ```sh
-tools/make-animation.py build/release/bin/impactsim docs/delorean.gif --vehicle delorean
+tools/make-animation.py build/release/bin/impactsim crash.gif
 ```
 
 Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.

@@ -10,7 +10,7 @@ int main() {
     testing::Suite suite("model");
 
     suite.test("every vehicle is a sound mesh with the mass of its specification", [&] {
-        for (const VehicleKind kind : {VehicleKind::cityCar, VehicleKind::sedan, VehicleKind::suv, VehicleKind::van, VehicleKind::delorean}) {
+        for (const VehicleKind kind : {VehicleKind::cityCar, VehicleKind::sedan, VehicleKind::suv, VehicleKind::van}) {
             const VehicleSpec spec = vehicleSpec(kind);
             const Vehicle vehicle = buildVehicle(spec);
             const Mesh& mesh = vehicle.mesh;
@@ -43,43 +43,6 @@ int main() {
             suite.check(vehicle.seats.size() == 2 && vehicle.seats[0].hasSteeringWheel && vehicle.seats[0].hPoint.y > 0, "left-hand drive");
             suite.check(std::ranges::count_if(mesh.flags, [](std::uint8_t f) { return (f & nodeCabin) != 0; }) > 100, "a passenger cell to follow");
         }
-    });
-
-    suite.test("the DeLorean has its engine behind, its stainless panels and its own wheels", [&] {
-        const VehicleSpec spec = vehicleSpec(VehicleKind::delorean);
-        const Vehicle vehicle = buildVehicle(spec);
-        const Mesh& mesh = vehicle.mesh;
-        const auto has = [&](std::string_view partName) { return std::ranges::any_of(mesh.parts, [&](const Part& part) { return part.name == partName; }); };
-        for (const std::string_view partName : {"gull-wing doors", "engine louvres", "roof T-bar", "bonnet", "engine cover", "front fascia", "rear fascia",
-                                                "rubbing strip", "backbone", "rear rails", "headlamps", "tail lamps", "powertrain"})
-            suite.check(has(partName), std::string(partName));
-        suite.check(!has("rear doors") && !has("boot lid"), "no part of a saloon");
-        const auto doors = std::ranges::find(mesh.parts, "gull-wing doors", &Part::name);
-        suite.check(doors != mesh.parts.end() && doors->surface == Surface::stainless && mesh.materials[doors->material].name == "stainless steel 304",
-                    "the doors are stainless");
-        // The powertrain behind the rear axle puts most of the weight on it: 35 / 65 on the road.
-        const auto mass = mesh.lumpedMasses();
-        double total = 0, moment = 0, engineX = 0, engineMass = 0;
-        const std::size_t powertrain = static_cast<std::size_t>(std::ranges::find(mesh.parts, "powertrain", &Part::name) - mesh.parts.begin());
-        for (std::size_t i = 0; i < mesh.nodes.size(); ++i) {
-            total += mass[i];
-            moment += mass[i] * mesh.nodes[i].x;
-        }
-        for (const Triangle& triangle : mesh.triangles)
-            if (triangle.part == powertrain)
-                for (const std::uint32_t node : triangle.nodes) {
-                    engineX += mesh.nodes[node].x;
-                    engineMass += 1;
-                }
-        const double frontAxle = vehicle.wheelCentres[0].x, rearAxle = vehicle.wheelCentres[2].x;
-        const double rearShare = (frontAxle - moment / total) / (frontAxle - rearAxle);
-        suite.within(rearShare, 0.56, 0.70, std::format("share of the weight on the rear axle ({:.2f})", rearShare));
-        suite.check(engineX / engineMass < rearAxle + 0.05, "the engine sits over and behind the rear axle");
-        suite.near(vehicle.wheelCentres[0].z, 0.297, 1e-9, "front wheels of 14 inches");
-        suite.near(vehicle.wheelCentres[2].z, 0.332, 1e-9, "rear wheels of 15 inches");
-        suite.check(vehicle.seats[0].hPoint.z < 0.36, "seats close to the floor");
-        const auto [low, high] = mesh.bounds();
-        suite.near(high.z, 1.14, 0.04, "1.14 m to the roof");
     });
 
     suite.test("the body is symmetric about its centre plane", [&] {

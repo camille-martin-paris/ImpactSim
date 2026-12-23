@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Renders the animation of the README: a crash seen in two views, side by side, as a GIF.
+"""Renders an animation: a crash seen in two views, side by side, as a GIF.
 
-    tools/make-animation.py build/release/bin/impactsim docs/delorean.gif --vehicle delorean
+    tools/make-animation.py build/release/bin/impactsim crash.gif --vehicle suv
 
 Needs Pillow, and a Vulkan driver for impactsim (a software one will do)."""
 import argparse
@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("impactsim", help="the impactsim executable")
 parser.add_argument("output", help="the GIF to write")
-parser.add_argument("--vehicle", default="delorean")
+parser.add_argument("--vehicle", default="sedan")
 parser.add_argument("--scenario", default="fullWidthFrontal")
 parser.add_argument("--solver", default="finiteElement")
 parser.add_argument("--mesh", type=float, default=0.06, help="edge length of the shell, in metres")

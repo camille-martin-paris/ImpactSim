@@ -46,21 +46,6 @@ VehicleSpec vehicleSpec(VehicleKind kind) {
         spec.mass = 2050; spec.powertrainMass = 230;
         spec.colour = {0.93f, 0.93f, 0.90f};
         break;
-    case VehicleKind::delorean:
-        // The DMC-12 of 1981: brushed stainless panels on a glass-fibre underbody and a steel backbone, the engine behind the
-        // rear axle, gull-wing doors, smaller wheels at the front. Published dimensions; the rest is read from photographs.
-        spec.name = "DeLorean DMC-12";
-        spec.length = 4.267; spec.width = 1.857; spec.height = 1.140;
-        spec.wheelbase = 2.413; spec.frontOverhang = 0.93; spec.track = 1.59; spec.groundClearance = 0.142;
-        spec.hoodHeight = 0.76; spec.noseHeight = 0.61; spec.hoodLength = 1.22; spec.windscreenRun = 0.72;
-        spec.roofEnd = 2.52; spec.rearGlassRun = 1.20; spec.deckHeight = 0.93; spec.tumblehome = 0.50;
-        spec.wheelRadius = 0.297; spec.wheelWidth = 0.195;      // 195/60 R14
-        spec.rearWheelRadius = 0.332; spec.rearWheelWidth = 0.235;  // 235/60 R15
-        spec.mass = 1233; spec.powertrainMass = 235;            // PRV V6 and its transaxle
-        spec.rearEngine = true;
-        spec.seatHeight = 0.15; spec.seatBackAngle = 30;
-        spec.colour = {0.70f, 0.71f, 0.72f};
-        break;
     }
     return spec;
 }
@@ -108,8 +93,7 @@ public:
     explicit Builder(const VehicleSpec& specification) : spec(specification), h(spec.meshSize), minimumHeight(0.16 * spec.meshSize) {
         vehicle.spec = spec;
         mesh().materials = {materials::mildSteel(), materials::highStrengthSteel(), materials::boronSteel(), materials::aluminium(),
-                            materials::glass(), materials::polymer(), materials::rubber(), materials::stainlessSteel(),
-                            materials::glassFibre()};
+                            materials::glass(), materials::polymer(), materials::rubber()};
         sCowl = spec.hoodLength;
         sRoofStart = spec.hoodLength + spec.windscreenRun;
         sRoofEnd = spec.roofEnd;
@@ -132,11 +116,7 @@ public:
     }
 
 private:
-    enum Material : std::uint32_t { mild, highStrength, boron, aluminium, glass, polymer, rubber, stainless, glassFibre };
-
-    bool isRear(double axle) const { return axle > (sFrontAxle + sRearAxle) / 2; }
-    double radiusAt(double axle) const { return isRear(axle) && spec.rearWheelRadius > 0 ? spec.rearWheelRadius : spec.wheelRadius; }
-    double widthAt(double axle) const { return isRear(axle) && spec.rearWheelWidth > 0 ? spec.rearWheelWidth : spec.wheelWidth; }
+    enum Material : std::uint32_t { mild, highStrength, boron, aluminium, glass, polymer, rubber };
 
     Mesh& mesh() { return vehicle.mesh; }
 
@@ -261,69 +241,7 @@ private:
 
     // ------------------------------------------------------------------------------------------------------- body shell
 
-    /// The panels of the DMC-12, as they are named on the car.
-    std::uint32_t classifyDelorean(const Vec3& centroid, const Vec3& normal) {
-        const double s = -centroid.x, w = halfWidth(s);
-        const auto steel = spec.colour;
-        const std::array<float, 3> black{0.035f, 0.035f, 0.04f}, fascia{0.36f, 0.37f, 0.38f}, tint{0.20f, 0.25f, 0.27f};
-        const bool side = std::abs(normal.y) > 0.5;
-        const auto panel = [&](std::string_view panelName, double thickness = 0.001) {
-            return part(panelName, PartKind::panel, Surface::stainless, stainless, thickness, steel);
-        };
-        if (normal.z < -0.6)
-            return part("underbody", PartKind::underbody, Surface::plastic, glassFibre, 0.004, {0.10f, 0.10f, 0.11f});
-        const bool frontEnd = s < 0.20, rearEnd = s > spec.length - 0.20;
-        if ((frontEnd || rearEnd) && normal.z < 0.7) {
-            const double high = frontEnd ? spec.noseHeight - 0.03 : spec.deckHeight - 0.09, low = high - (frontEnd ? 0.15 : 0.19);
-            if (centroid.z > low && centroid.z < high) {
-                // Four rectangular headlamps either side of a black grille; lamp clusters across the tail around a black panel.
-                if (std::abs(centroid.y) > (frontEnd ? 0.40 : 0.36) * w && std::abs(centroid.y) < 0.93 * w)
-                    return frontEnd ? part("headlamps", PartKind::light, Surface::light, polymer, 0.003, {1.0f, 0.97f, 0.88f})
-                                    : part("tail lamps", PartKind::light, Surface::light, polymer, 0.003, {0.85f, 0.05f, 0.04f});
-                if (std::abs(centroid.y) <= (frontEnd ? 0.40 : 0.36) * w)
-                    return part(frontEnd ? "grille" : "rear panel", PartKind::fascia, Surface::plastic, polymer, 0.003, black);
-            }
-            return part(frontEnd ? "front fascia" : "rear fascia", PartKind::fascia, Surface::plastic, polymer, 0.004, fascia);
-        }
-        if (hasGreenhouse(s) && centroid.z > beltLine + 0.02) {
-            if (s < sRoofStart - 0.03)
-                return side ? part("A pillars", PartKind::structure, Surface::stainless, highStrength, 0.0016, steel)
-                            : part("windscreen", PartKind::glass, Surface::glass, glass, 0.0045, tint);
-            if (s > sRoofEnd + 0.03) {
-                if (side)
-                    return part("sail panels", PartKind::structure, Surface::stainless, highStrength, 0.0014, steel);
-                // The slats over the engine bay: one row of the mesh in two.
-                return static_cast<long>(std::floor(s / h)) % 2 == 0 ? part("engine louvres", PartKind::fascia, Surface::plastic, polymer, 0.004, black)
-                                                                     : part("rear window", PartKind::glass, Surface::glass, glass, 0.004, tint);
-            }
-            if (normal.z > 0.72)
-                return std::abs(centroid.y) < 0.17 ? part("roof T-bar", PartKind::structure, Surface::stainless, highStrength, 0.0016, steel)
-                                                   : panel("gull-wing doors");
-            if (std::abs(s - sBPillar) < 0.065 || s > sRoofEnd - 0.10)
-                return part("B pillars", PartKind::structure, Surface::stainless, highStrength, 0.0016, steel);
-            if (centroid.z > top(s) - 0.055)
-                return panel("gull-wing doors");
-            return part("side windows", PartKind::glass, Surface::glass, glass, 0.004, tint);
-        }
-        if (normal.z > 0.7)
-            return panel(s < sCowl + 0.03 ? "bonnet" : "engine cover");
-        const double doorStart = sFrontAxle + radiusAt(sFrontAxle) + 0.20;
-        const double doorEnd = sRearAxle - radiusAt(sRearAxle) - 0.12;
-        if (s > doorStart && s < doorEnd && centroid.z < bottom(s) + 0.17)
-            return part("sills", PartKind::structure, Surface::stainless, highStrength, 0.0016, steel);
-        // The black strip that runs along the flank at the height of the bumpers.
-        if (side && std::abs(centroid.z - (spec.groundClearance + 0.33)) < 0.5 * h)
-            return part("rubbing strip", PartKind::fascia, Surface::plastic, polymer, 0.004, black);
-        if (s <= doorStart)
-            return panel("front wings");
-        if (s < sBPillar)
-            return panel("gull-wing doors");
-        return panel("rear quarters");
-    }
-
     std::uint32_t classify(const Vec3& centroid, const Vec3& normal) {
-        if (spec.kind == VehicleKind::delorean)
-            return classifyDelorean(centroid, normal);
         const double s = -centroid.x;
         const auto paint = spec.colour;
         const std::array<float, 3> dark{0.06f, 0.06f, 0.07f};
@@ -388,7 +306,7 @@ private:
 
         // Nodes of the rings. A node near the edge of a wheel arch is moved onto it, so that the cut is a clean arc.
         std::vector<std::vector<std::uint32_t>> rings(stations + 1, std::vector<std::uint32_t>(ring));
-        const auto archOf = [&](double axle) { return radiusAt(axle) + 0.055; };
+        const double arch = spec.wheelRadius + 0.055;
         for (std::size_t i = 0; i <= stations; ++i) {
             double s = spec.length * static_cast<double>(i) / static_cast<double>(stations);
             const auto points = resample(section(s), half);
@@ -396,14 +314,13 @@ private:
                 const std::size_t j = k <= half ? k : ring - k;
                 const double sign = k <= half ? 1.0 : -1.0;
                 Vec3 p{-s, sign * points[j].y, points[j].z};
-                if (std::abs(p.y) > halfWidth(s) - 0.13)
+                if (std::abs(p.y) > halfWidth(s) - 0.13 && p.z < spec.wheelRadius + arch + 0.05)
                     for (const double axle : {sFrontAxle, sRearAxle}) {
-                        const double radius = radiusAt(axle), arch = archOf(axle);
-                        const double dx = -p.x - axle, dz = p.z - radius;
+                        const double dx = -p.x - axle, dz = p.z - spec.wheelRadius;
                         const double d = std::hypot(dx, dz);
-                        if (p.z < radius + arch + 0.05 && std::abs(d - arch) < 0.55 * h && d > 1e-6) {
+                        if (std::abs(d - arch) < 0.55 * h && d > 1e-6) {
                             p.x = -(axle + dx * arch / d);
-                            p.z = radius + dz * arch / d;
+                            p.z = spec.wheelRadius + dz * arch / d;
                         }
                     }
                 std::uint8_t nodeFlags = 0;
@@ -415,10 +332,10 @@ private:
         const auto inWheelOpening = [&](const Vec3& centroid, const Vec3& normal) {
             for (const double axle : {sFrontAxle, sRearAxle}) {
                 const double dx = -centroid.x - axle;
-                if (std::abs(normal.y) > 0.5 && std::hypot(dx, centroid.z - radiusAt(axle)) < archOf(axle) - 0.01)
+                if (std::abs(normal.y) > 0.5 && std::hypot(dx, centroid.z - spec.wheelRadius) < arch - 0.01)
                     return true;
                 // The floor is open above the tyre.
-                if (normal.z < -0.6 && std::abs(dx) < radiusAt(axle) + 0.04 && std::abs(centroid.y) > spec.track / 2 - widthAt(axle) / 2 - 0.05)
+                if (normal.z < -0.6 && std::abs(dx) < spec.wheelRadius + 0.04 && std::abs(centroid.y) > spec.track / 2 - spec.wheelWidth / 2 - 0.05)
                     return true;
             }
             return false;
@@ -584,41 +501,13 @@ private:
         weld(grid, railNodes, 1, 0.14, 1.5e-4, highStrength);
         structureNodes.insert(structureNodes.end(), grid.begin(), grid.end());
         firewallNodes = grid;
-        if (spec.rearEngine)
-            buildBackbone(railZ);
-    }
-
-    /// The frame of a rear-engined car: a backbone through the cabin, from the firewall to behind the seats, where it opens
-    /// into two rails that carry the powertrain.
-    void buildBackbone(double railZ) {
-        const std::array<float, 3> steel{0.55f, 0.57f, 0.60f};
-        const std::uint32_t backbone = part("backbone", PartKind::structure, Surface::metal, highStrength, 0.0022, steel);
-        const std::uint32_t rail = part("rear rails", PartKind::structure, Surface::metal, highStrength, 0.0019, steel);
-        const double start = sCowl - 0.06, fork = sBPillar + 0.20, end = spec.length - 0.32;
-        const auto spine = tube({-start, 0, railZ - 0.04}, {-1, 0, 0}, fork - start, {0, 0.09, 0}, {0, 0, 0.07}, [&](double) { return backbone; });
-        weld(std::span(spine).first(4), firewallNodes, 3, 0.30, 2.0e-4, highStrength);
-        weld(spine, shellNodes, 1, 0.45, 1.0e-4, highStrength);
-        const double railY = std::min(spec.track / 2 - widthAt(sRearAxle) / 2 - 0.18, 0.26 * spec.width);
-        for (const double side : {1.0, -1.0}) {
-            const Vec3 from{-fork, side * 0.10, railZ - 0.04}, to{-end, side * railY, railZ};
-            const Vec3 axis = normalized(to - from);
-            const auto nodes = tube(from, axis, length(to - from), {0, 0.04, 0}, {0, 0, 0.055}, [&](double) { return rail; });
-            weld(std::span(nodes).first(4), std::span(spine).last(4), 2, 0.30, 2.5e-4, highStrength);
-            std::vector<std::uint32_t> sparse;
-            for (std::size_t i = 0; i < nodes.size(); i += 3)
-                sparse.push_back(nodes[i]);
-            weld(sparse, shellNodes, 1, 0.50, 0.8e-4, highStrength);
-            rearRailNodes.insert(rearRailNodes.end(), nodes.begin(), nodes.end());
-        }
-        structureNodes.insert(structureNodes.end(), spine.begin(), spine.end());
     }
 
     // ------------------------------------------------------------------------------------------------------- powertrain
 
     void buildPowertrain() {
         const std::uint32_t block = part("powertrain", PartKind::powertrain, Surface::metal, aluminium, 0.012, {0.30f, 0.31f, 0.33f});
-        // Ahead of the cabin over the front axle, or behind it over and aft of the rear axle.
-        const double sCentre = spec.rearEngine ? std::min(sRearAxle + 0.02, spec.length - 0.55) : std::min(sFrontAxle, sCowl - 0.42);
+        const double sCentre = std::min(sFrontAxle, sCowl - 0.42);
         const Vec3 half{0.27, std::min(0.34, 0.2 * spec.width), 0.22};
         const double zCentre = spec.groundClearance + 0.14 + half.z;
         const Vec3 centre{-sCentre, 0, std::min(zCentre, top(sCentre) - half.z - 0.08)};
@@ -666,10 +555,7 @@ private:
         weld(all, engineNodes, 3, 0.45, 6e-4, aluminium);
         // Engine mounts to the rails.
         const std::array<std::uint32_t, 4> mounts{corners[0], corners[1], corners[2], corners[3]};
-        if (spec.rearEngine)
-            weld(std::span(corners), rearRailNodes, 3, 0.70, 2.5e-4, highStrength);
-        else
-            weld(mounts, structureNodes, 2, 0.60, 2.5e-4, highStrength);
+        weld(mounts, structureNodes, 2, 0.60, 2.5e-4, highStrength);
         for (const std::uint32_t node : engineNodes)
             mesh().addedMass[node] += spec.powertrainMass / static_cast<double>(engineNodes.size());
     }
@@ -680,6 +566,7 @@ private:
         const std::uint32_t tyre = part("tyres", PartKind::tyre, Surface::rubber, rubber, 0.012, {0.035f, 0.035f, 0.04f});
         const std::uint32_t rim = part("rims", PartKind::rim, Surface::metal, aluminium, 0.006, {0.78f, 0.79f, 0.82f});
         const std::size_t segments = 16;
+        const double wheelMass = 14 + 22 * spec.wheelRadius;
         std::vector<std::uint32_t> anchors;
         for (std::uint32_t node = 0; node < mesh().nodes.size(); ++node)
             if (mesh().nodes[node].z < spec.groundClearance + 0.42 && !(mesh().flags[node] & nodeWheel))
@@ -687,19 +574,18 @@ private:
         std::size_t wheel = 0;
         for (const double axle : {sFrontAxle, sRearAxle})
             for (const double side : {1.0, -1.0}) {
-                const double radius = radiusAt(axle), width = widthAt(axle), wheelMass = 14 + 22 * radius;
-                const Vec3 centre{-axle, side * spec.track / 2, radius};
+                const Vec3 centre{-axle, side * spec.track / 2, spec.wheelRadius};
                 vehicle.wheelCentres[wheel++] = centre;
                 std::array<std::vector<std::uint32_t>, 2> outer, inner;
                 std::array<std::uint32_t, 2> hub{};
                 std::vector<std::uint32_t> created;
                 for (std::size_t face = 0; face < 2; ++face) {
-                    const double y = centre.y + (face == 0 ? -0.5 : 0.5) * width;
+                    const double y = centre.y + (face == 0 ? -0.5 : 0.5) * spec.wheelWidth;
                     for (std::size_t k = 0; k < segments; ++k) {
                         const double angle = 2 * pi * static_cast<double>(k) / static_cast<double>(segments);
                         const double c = std::cos(angle), sn = std::sin(angle);
-                        outer[face].push_back(mesh().addNode({centre.x + radius * c, y, centre.z + radius * sn}, nodeWheel));
-                        inner[face].push_back(mesh().addNode({centre.x + 0.62 * radius * c, y, centre.z + 0.62 * radius * sn}, nodeWheel));
+                        outer[face].push_back(mesh().addNode({centre.x + spec.wheelRadius * c, y, centre.z + spec.wheelRadius * sn}, nodeWheel));
+                        inner[face].push_back(mesh().addNode({centre.x + 0.62 * spec.wheelRadius * c, y, centre.z + 0.62 * spec.wheelRadius * sn}, nodeWheel));
                     }
                     hub[face] = mesh().addNode({centre.x, y, centre.z}, nodeWheel);
                     created.insert(created.end(), outer[face].begin(), outer[face].end());
@@ -752,13 +638,13 @@ private:
 
     void buildSeats() {
         const double floorZ = spec.groundClearance + 0.03;
-        const double seatHeight = spec.seatHeight > 0 ? spec.seatHeight : std::clamp(0.27 + 0.28 * (spec.height - 1.45), 0.25, 0.45);
+        const double seatHeight = std::clamp(0.27 + 0.28 * (spec.height - 1.45), 0.25, 0.45);
         const double sH = sCowl + 0.94;
         for (const double side : {1.0, -1.0}) {
             Seat seat;
             seat.side = side;
             seat.hPoint = {-sH, side * 0.37 * spec.width / 1.8, floorZ + seatHeight};
-            seat.backAngle = degrees(spec.seatBackAngle);
+            seat.backAngle = degrees(22);
             seat.hasSteeringWheel = side > 0;
             seat.steeringWheel = {-(sH - 0.47), seat.hPoint.y, seat.hPoint.z + 0.36};
             seat.dRing = {-(sH + 0.42), side * (halfWidth(sH) - 0.10), seat.hPoint.z + 0.62};
@@ -777,7 +663,7 @@ private:
     Vehicle vehicle;
     double sCowl = 0, sRoofStart = 0, sRoofEnd = 0, sDeck = 0, beltLine = 0, sFrontAxle = 0, sRearAxle = 0, sBPillar = 0;
     double wheelMassTotal = 0;
-    std::vector<std::uint32_t> shellNodes, structureNodes, firewallNodes, engineNodes, rearRailNodes;
+    std::vector<std::uint32_t> shellNodes, structureNodes, firewallNodes, engineNodes;
 };
 
 }  // namespace

@@ -80,7 +80,7 @@ struct Vertex {
 };
 
 // Materials, as the shaders number them.
-enum Material : int { paint, metal, glass, rubber, plastic, ground, concrete, honeycomb, skin, joint, belt, fabric, steel, lamp, stainless };
+enum Material : int { paint, metal, glass, rubber, plastic, ground, concrete, honeycomb, skin, joint, belt, fabric, steel, lamp };
 
 struct SceneUniforms {
     float viewProjection[16];
@@ -1000,7 +1000,6 @@ struct Renderer::State {
                 case Surface::plastic: material = plastic; break;
                 case Surface::rubber: material = rubber; break;
                 case Surface::light: material = lamp; break;
-                case Surface::stainless: material = stainless; break;
                 }
             }
             vertex(position, {}, Vec3f(mesh.nodes[node]), colour, material, scalar);

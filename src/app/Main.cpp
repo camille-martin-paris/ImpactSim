@@ -28,7 +28,7 @@ std::optional<Kind> parseKind(std::string_view text, int count) {
 int usage() {
     std::println("usage: impactsim [ui] [--browser | --serve] [--port <n>] [--ui <directory>]    the interface: in its window, in the browser, or only served");
     std::println("       impactsim model|run|render [options]");
-    std::println("  --vehicle cityCar|sedan|suv|van|delorean");
+    std::println("  --vehicle cityCar|sedan|suv|van");
     std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
     std::println("  --speed <km/h>  --mesh <metres>  --duration <seconds>");
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
         if (arguments[i] == "--vehicle") {
-            const auto kind = parseKind<VehicleKind>(value(), vehicleKindCount);
+            const auto kind = parseKind<VehicleKind>(value(), 4);
             if (!kind)
                 return usage();
             scenario.vehicle = *kind;
