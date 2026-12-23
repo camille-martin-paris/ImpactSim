@@ -647,7 +647,7 @@ private:
             seat.backAngle = degrees(22);
             seat.hasSteeringWheel = side > 0;
             seat.steeringWheel = {-(sH - 0.47), seat.hPoint.y, seat.hPoint.z + 0.36};
-            seat.dRing = {-(sH + 0.24), side * (halfWidth(sH) - 0.07), seat.hPoint.z + 0.62};
+            seat.dRing = {-(sH + 0.42), side * (halfWidth(sH) - 0.10), seat.hPoint.z + 0.62};
             seat.buckle = {-(sH + 0.04), seat.hPoint.y - side * 0.23, seat.hPoint.z - 0.08};
             seat.lapAnchor = {-(sH + 0.04), seat.hPoint.y + side * 0.25, seat.hPoint.z - 0.10};
             seat.kneeBolsterX = -(sH - 0.62);

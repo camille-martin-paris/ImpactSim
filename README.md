@@ -26,6 +26,7 @@ vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
 | `src/core` | module `impactsim.core` : algèbre, filtres SAE J211 et critères lésionnels, encodeurs PNG et JPEG |
 | `src/model` | module `impactsim.model` : matériaux, véhicules générés à partir de leurs cotes, obstacles, scénarios d'essai |
 | `src/physics` | module `impactsim.physics` : les quatre solveurs, le contact, la conduite d'une simulation et ses mesures |
+| `src/occupant` | module `impactsim.occupant` : mannequins articulés, ceintures, airbags, critères lésionnels |
 | `src/app` | l'exécutable `impactsim` |
 | `tests` | suites de tests, sans bibliothèque tierce |
 | `cmake` | `import std;`, cache de compilation, avertissements |
@@ -53,6 +54,22 @@ Limites à connaître : les véhicules sont des modèles génériques construits
 sur essais. Le pas de temps explicite est tenu par une redistribution de masse (de l'ordre de 10 % de la masse déplacée entre
 nœuds, la masse totale étant conservée), affichée à chaque calcul. Le bilan d'énergie affiché mesure la plus forte baisse de
 l'énergie dissipée, qui ne devrait jamais décroître. ImpactSim sert à comprendre et à montrer, pas à homologuer.
+
+## Mannequins
+
+Chaque place avant peut recevoir un mannequin articulé aux masses et dimensions du Hybrid III 50e centile homme (77,7 kg) :
+quinze corps rigides reliés au cou, à la colonne, aux épaules, coudes, hanches, genoux et chevilles, avec raideurs et
+butées articulaires. Il est porté par l'habitacle calculé par le solveur de structure (siège, plancher, pédalier, volant,
+porte, pare-brise), avec l'intrusion mesurée sur le maillage, sans action en retour sur la structure, comme sur un chariot.
+
+Retenues : ceinture trois points (sangle élastique glissant sur l'épaule, le sternum et le bassin, prétensionneur, limiteur
+d'effort à 4,5 kN), airbag frontal conducteur ou passager, airbag latéral. Critères relevés : HIC15, accélération thoracique
+sur 3 ms, effort dans les fémurs, Nij, effort de ceinture, avec les limites de la FMVSS 208 et les courbes de risque de la
+NHTSA. L'enfoncement thoracique est une estimation tirée des efforts appliqués au thorax, non une mesure.
+
+```sh
+build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries mesures.csv
+```
 
 ## Licence
 
