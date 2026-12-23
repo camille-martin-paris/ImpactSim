@@ -27,6 +27,8 @@ vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
 | `src/model` | module `impactsim.model` : matériaux, véhicules générés à partir de leurs cotes, obstacles, scénarios d'essai |
 | `src/physics` | module `impactsim.physics` : les quatre solveurs, le contact, la conduite d'une simulation et ses mesures |
 | `src/occupant` | module `impactsim.occupant` : mannequins articulés, ceintures, airbags, critères lésionnels |
+| `src/render` | module `impactsim.render` : rendu Vulkan hors écran, huit vues |
+| `shaders` | sources GLSL ; le SPIR-V compilé est versionné (`src/render/Shaders.inc`) |
 | `src/app` | l'exécutable `impactsim` |
 | `tests` | suites de tests, sans bibliothèque tierce |
 | `cmake` | `import std;`, cache de compilation, avertissements |
@@ -70,6 +72,28 @@ NHTSA. L'enfoncement thoracique est une estimation tirée des efforts appliqués
 ```sh
 build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries mesures.csv
 ```
+
+## Rendu
+
+Le rendu est fait par Vulkan, hors écran : aucune fenêtre n'est ouverte, l'image est relue puis affichée par l'interface ou
+écrite dans un fichier. La bibliothèque Vulkan du système est chargée à l'exécution (`libvulkan`, `vulkan-1.dll`, MoltenVK
+sur macOS) ; la construction ne demande ni SDK ni pilote, seuls les en-têtes Khronos sont téléchargés. Un pilote logiciel
+(lavapipe) suffit, c'est lui qui sert aux tests.
+
+| Vue | Usage |
+| --- | --- |
+| `wireframe` | fil de fer : toutes les arêtes du maillage et les liaisons |
+| `hiddenLine` | maillage à lignes cachées, comme dans un pré-processeur |
+| `shaded` | ombrage à facettes, une couleur par pièce |
+| `plasticStrain`, `stress`, `deformation` | cartes de couleurs à bandes : déformation plastique, contrainte de von Mises, déplacement par rapport à l'habitacle |
+| `xray` | caisse translucide sur la structure et les occupants |
+| `realistic` | peinture, vitrages, pneus et bitume texturés, soleil et ombres portées |
+
+```sh
+build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mode realistic --png choc.png
+```
+
+Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
 
 ## Licence
 
