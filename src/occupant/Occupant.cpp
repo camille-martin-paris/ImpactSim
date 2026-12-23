@@ -92,6 +92,23 @@ struct Plane {
     Vec3 point, normal;
 };
 
+/// An opening of the body that a pane closes, in the frame of the passenger cell before the impact.
+struct Opening {
+    std::size_t pane = ~std::size_t{0};  ///< among the panes of the vehicle; none if there is no such pane
+    Vec3 centre, outward, across, up;
+    double halfAcross = 0, halfUp = 0;
+    double brokenByDummy = 1e30;  ///< when the dummy broke the glass, s
+    double torn = 1e30;           ///< when it went through laminated glass, s
+    Vec3 tornAt;                  ///< where, in the plane of the opening
+
+    [[nodiscard]] bool present() const { return pane != ~std::size_t{0}; }
+    /// Whether a point of the cell faces the opening, within `margin` of its edges.
+    [[nodiscard]] bool faces(const Vec3& inCell, double margin = 0) const {
+        const Vec3 d = inCell - centre;
+        return std::abs(dot(d, across)) < halfAcross - margin && std::abs(dot(d, up)) < halfUp - margin;
+    }
+};
+
 /// A belt: webbing from one anchor to another over points of the dummy, sliding freely on them.
 struct Belt {
     Vec3 from, to;  ///< anchors, in the frame of the passenger cell before the impact
@@ -167,7 +184,14 @@ struct Occupant::State {
     // The vehicle around the dummy, in the frame of the passenger cell before the impact.
     Vec3 forward, left;
     Vec3 hPoint;
-    Plane cushion, seatBack, floor, toePan, bolster, dashboard, door, windscreen;
+    Plane cushion, seatBack, floor, toePan, bolster, dashboard, door, windscreen, roof;
+    Opening sideWindow, frontWindow;
+    std::span<const float> paneBroken;  ///< when the structure broke each pane
+    std::vector<GlassStrike> strikes;
+    std::optional<Obstacle> obstacle;   ///< what the vehicle hits, which a body that left the vehicle can meet too
+    double outsideNow = 0, outside = 0; ///< share of the mass outside, at this step and summed over a sample
+    std::array<bool, bodyCount> wasOutside{};
+    static constexpr double sideGlassStrength = 2000, windscreenCrack = 1500, windscreenStroke = 0.14, holeRadius = 0.24;
     Belt shoulderBelt, lapBelt;
     Vec3 wheel, airbagBase, dRing, buckle, lapAnchor;
     std::vector<std::uint32_t> toeNodes, doorNodes;
@@ -264,6 +288,29 @@ struct Occupant::State {
         const VehicleSpec& spec = scene.vehicle.spec;
         const double glassRise = spec.height - spec.hoodHeight;
         windscreen = {local({scene.vehicle.cowlX, seat.hPoint.y, spec.hoodHeight}), normalized(forward * -glassRise - up * spec.windscreenRun)};
+
+        roof = {local({seat.hPoint.x, seat.hPoint.y, spec.height - 0.05}), up * -1.0};
+        // The openings beside and in front of the seat.
+        const auto opening = [&](PaneKind kind) {
+            Opening result;
+            for (std::size_t p = 0; p < scene.vehicle.panes.size(); ++p) {
+                const Pane& pane = scene.vehicle.panes[p];
+                if (pane.kind != kind)
+                    continue;
+                result.pane = p;
+                result.centre = local(pane.centre);
+                result.outward = yaw.rotate(pane.outward);
+                result.across = yaw.rotate(pane.across);
+                result.up = yaw.rotate(pane.up);
+                result.halfAcross = pane.halfAcross;
+                result.halfUp = pane.halfUp;
+            }
+            return result;
+        };
+        sideWindow = opening(seat.side > 0 ? PaneKind::frontLeft : PaneKind::frontRight);
+        frontWindow = opening(PaneKind::windscreen);
+        if (!scene.opponent)
+            obstacle = scene.obstacle;
 
         shoulderBelt = {dRing, buckle, {{upperTorso, {0.06, seat.side * 0.15, 0.13}}, {upperTorso, {0.125, 0, 0.0}}, {pelvis, {0.11, -seat.side * 0.15, 0.02}}}};
         lapBelt = {lapAnchor, buckle, {{pelvis, {0.12, seat.side * 0.14, 0.03}}, {pelvis, {0.12, -seat.side * 0.14, 0.03}}}};
@@ -533,27 +580,113 @@ struct Occupant::State {
             distributedChestLoad += sphereContact(motion, body(upperTorso), {0.02, 0, 0}, 0.13, hub, 0.10, 150e3, 6000, 300);
             sphereContact(motion, body(head), {}, 0.095, hub, 0.10, 150e3, 6000, 300);
         } else {
-            for (const auto& [part, radius] : {std::pair{upperTorso, 0.13}, std::pair{head, 0.095}})
-                if (dot(motion.initial(body(part).x) - hPoint, Vec3{0, 0, 1}) > 0.20)
+            // The dashboard ends at the base of the windscreen: above it there is only glass.
+            for (const auto& [part, radius] : {std::pair{upperTorso, 0.13}, std::pair{head, 0.095}}) {
+                const double height = motion.initial(body(part).x).z;
+                if (height > hPoint.z + 0.20 && height < windscreen.point.z + 0.08)
                     planeContact(motion, body(part), {}, radius, dash, 100e3, 5000, 300, 0.3);
+            }
         }
         bagGauge = 0;
         if (setup.airbag && fired >= 0 && time >= fired)
             applyAirbag(motion);
-        // Laminated glass gives under a head.
-        planeContact(motion, body(head), {}, 0.095, windscreen, 200e3, 5000, 500, 0.3);
+        // Laminated glass gives under a head, stars, and tears when it has given too much: what comes next goes through.
+        for (const auto& [part, radius] : {std::pair{head, 0.095}, std::pair{upperTorso, 0.13}, std::pair{lowerTorso, 0.115}, std::pair{pelvis, 0.125}}) {
+            const Vec3 centre = body(part).x;
+            const Vec3 inCell = motion.initial(centre);
+            if (frontWindow.torn <= time && length(inCell - windscreen.normal * dot(inCell - windscreen.point, windscreen.normal) - frontWindow.tornAt) < holeRadius)
+                continue;
+            if (part != head && !frontWindow.present())
+                continue;
+            Vec3 load;
+            planeContact(motion, body(part), {}, radius, windscreen, 200e3, 5000, 500, 0.3, &load);
+            if (!frontWindow.present() || !frontWindow.faces(inCell))
+                continue;
+            const Vec3 touch = centre - motion.rotation.rotate(windscreen.normal) * radius;
+            if (frontWindow.brokenByDummy > time && length(load) > windscreenCrack) {
+                frontWindow.brokenByDummy = time;
+                strikes.push_back({frontWindow.pane, time, touch, false});
+            }
+            if (frontWindow.torn > time && radius - dot(inCell - windscreen.point, windscreen.normal) > windscreenStroke) {
+                frontWindow.torn = time;
+                frontWindow.tornAt = inCell - windscreen.normal * dot(inCell - windscreen.point, windscreen.normal);
+                strikes.push_back({frontWindow.pane, time, touch, true});
+            }
+        }
+        planeContact(motion, body(head), {}, 0.095, roof, 150e3, 6000, 300, 0.3);
         // The door, with what the side structure pushes in; a side airbag stands between it and the occupant.
         Plane trim = door;
         trim.point += left * doorNow;
         const bool cushioned = setup.sideAirbag && sideFired >= 0 && time >= sideFired;
         Plane bag = trim;
         bag.point += trim.normal * (0.09 * (cushioned ? inflation(time - sideFired, 0.012) : 0.0));
+        // Above the sill the door is glass: tempered, it holds until something hits it hard enough, then holds nothing.
+        const bool broken = sideWindow.present() && (sideWindow.brokenByDummy <= time ||
+                                                     (sideWindow.pane < paneBroken.size() && static_cast<double>(paneBroken[sideWindow.pane]) <= time));
+        const Plane glass{sideWindow.centre + left * doorNow, sideWindow.outward * -1.0};
         for (const auto& [part, radius] : {std::pair{pelvis, 0.125}, std::pair{upperTorso, 0.13}, std::pair{head, 0.095},
                                            std::pair{seat.side > 0 ? upperArmLeft : upperArmRight, 0.05}}) {
-            planeContact(motion, body(part), {}, radius, trim, 150e3, none, 500, 0.3);
-            if (cushioned && part != pelvis)
+            const bool atWindow = sideWindow.present() && sideWindow.faces(motion.initial(body(part).x) - left * doorNow);
+            if (!atWindow) {
+                planeContact(motion, body(part), {}, radius, trim, 150e3, none, 500, 0.3);
+            } else if (!broken) {
+                Vec3 load;
+                planeContact(motion, body(part), {}, radius, glass, 250e3, none, 400, 0.3, &load);
+                if (length(load) > sideGlassStrength && sideWindow.brokenByDummy > time) {
+                    sideWindow.brokenByDummy = time;
+                    strikes.push_back({sideWindow.pane, time, body(part).x + motion.rotation.rotate(sideWindow.outward) * radius, false});
+                }
+            }
+            if (cushioned && part != pelvis) {
                 planeContact(motion, body(part), {}, radius, bag, 35e3, 2500, 150, 0.2);
+                // Across an opening without its glass, the inflated curtain is held by the frame and pulls taut.
+                if (atWindow && broken)
+                    planeContact(motion, body(part), {}, radius, trim, 60e3, 6000, 300, 0.3);
+            }
         }
+        applyOutside(motion);
+    }
+
+    /// Whether the centre of a body is out of the vehicle: beyond the glass of the side, or beyond that of the windscreen.
+    /// A body leaves by the side above the sill of the window; once out, it is out wherever it falls.
+    [[nodiscard]] bool isOutside(std::size_t index, const Vec3& inCell) const {
+        if (sideWindow.present()) {
+            const Vec3 d = inCell - sideWindow.centre - left * doorNow;
+            if (dot(d, sideWindow.outward) > 0 && (wasOutside[index] || dot(d, sideWindow.up) > -sideWindow.halfUp))
+                return true;
+        }
+        return frontWindow.torn <= time && dot(inCell - windscreen.point, windscreen.normal) < 0;
+    }
+
+    /// The world outside the vehicle: the ground under every body, the obstacle for those that left the vehicle; and how
+    /// much of the dummy is out.
+    void applyOutside(const Motion& motion) {
+        double out = 0, total = 0;
+        for (std::size_t i = 0; i < bodyCount; ++i) {
+            Body& b = bodies[i];
+            const double radius = std::min({shapes[i].halfExtent.x, shapes[i].halfExtent.y, shapes[i].halfExtent.z});
+            const auto press = [&](double penetration, const Vec3& normal, double stiffness, double friction) {
+                if (penetration <= 0)
+                    return;
+                const Vec3 at = b.x - normal * radius;
+                const Vec3 velocity = b.pointVelocity(at);
+                const double closing = -dot(velocity, normal);
+                const double force = std::max(0.0, std::min(stiffness * penetration, 12e3 + 0.15 * stiffness * penetration) + 0.05 * std::sqrt(stiffness * b.mass) * closing);
+                const Vec3 sliding = velocity + normal * closing;
+                b.push(normal * force - sliding * (friction * force / std::max(length(sliding), 0.1)), at);
+            };
+            press(radius - b.x.z, {0, 0, 1}, 200e3, 0.6);
+            const bool away = wasOutside[i] = isOutside(i, motion.initial(b.x));
+            total += b.mass;
+            if (!away)
+                continue;
+            out += b.mass;
+            if (obstacle) {
+                const auto [distance, normal] = obstacle->distance(b.x);
+                press(radius - distance, normal, 400e3, 0.3);
+            }
+        }
+        outsideNow = out / total;
     }
 
     void integrate() {
@@ -591,7 +724,8 @@ struct Occupant::State {
         // Estimate: the ribs of the dummy give about 7 mm per kilonewton of shoulder belt, less under a spread load.
         channels.chestDeflection.push_back(chestLoad / count);
         channels.airbagPressure.push_back(bagPressure / count);
-        neckAxial = neckMoment = femurL = femurR = beltForce = chestLoad = bagPressure = 0;
+        channels.ejection.push_back(outside / count);
+        neckAxial = neckMoment = femurL = femurR = beltForce = chestLoad = bagPressure = outside = 0;
     }
 
     void advanceFrame(const Frame& from, const Frame& to) {
@@ -619,6 +753,7 @@ struct Occupant::State {
             applyJoints();
             beltForce += shoulderTension;
             bagPressure += bagGauge;
+            outside += outsideNow;
             chestLoad += 0.007e-3 * shoulderTension + 0.003e-3 * distributedChestLoad;
             integrate();
             time += step;
@@ -640,7 +775,7 @@ Occupant::Occupant(const Scene& scene, std::size_t seat, const OccupantSetup& se
     state->channels.headAcceleration.push_back(1.0);
     state->channels.chestAcceleration.push_back(1.0);
     for (auto* channel : {&state->channels.neckAxialForce, &state->channels.neckMoment, &state->channels.femurLeft, &state->channels.femurRight,
-                          &state->channels.shoulderBeltForce, &state->channels.chestDeflection})
+                          &state->channels.shoulderBeltForce, &state->channels.chestDeflection, &state->channels.airbagPressure, &state->channels.ejection})
         channel->push_back(0.0);
 }
 
@@ -648,7 +783,8 @@ Occupant::~Occupant() = default;
 Occupant::Occupant(Occupant&&) noexcept = default;
 Occupant& Occupant::operator=(Occupant&&) noexcept = default;
 
-void Occupant::follow(std::span<const Frame> frames) {
+void Occupant::follow(std::span<const Frame> frames, std::span<const float> paneBroken) {
+    state->paneBroken = paneBroken;
     while (state->followed + 1 < frames.size()) {
         state->advanceFrame(frames[state->followed], frames[state->followed + 1]);
         ++state->followed;
@@ -658,6 +794,7 @@ void Occupant::follow(std::span<const Frame> frames) {
 const std::vector<OccupantFrame>& Occupant::frames() const { return state->frames; }
 const InjuryChannels& Occupant::channels() const { return state->channels; }
 const OccupantSetup& Occupant::setup() const { return state->setup; }
+const std::vector<GlassStrike>& Occupant::strikes() const { return state->strikes; }
 double Occupant::fireTime() const { return state->fired; }
 
 Injuries Occupant::injuries() const {
@@ -682,6 +819,8 @@ Injuries Occupant::injuries() const {
     result.femurRight = std::ranges::max(right);
     result.shoulderBeltPeak = std::ranges::max(c.shoulderBeltForce);
     result.airbagPeak = std::ranges::max(c.airbagPressure);
+    result.ejection = std::ranges::max(c.ejection);
+    result.ejectionEnd = c.ejection.back();
     result.neckTension = std::ranges::max(axial);
     // Nij: axial force and bending moment against the intercepts of the 50th percentile male.
     for (std::size_t i = 0; i < axial.size(); ++i) {

@@ -128,6 +128,64 @@ int main() {
         suite.check(cushioned.hic15 < uncushioned.hic15, std::format("a side airbag spares the head against a pole (HIC15 {:.0f} against {:.0f})", cushioned.hic15, uncushioned.hic15));
     });
 
+    suite.test("a dummy leaves by an opening only: a window without its glass, a windscreen it tore", [&] {
+        const float never = std::numeric_limits<float>::infinity();
+        // Against a pole, the structure breaks the driver's window. A curtain keeps the head in; without it the head goes out.
+        Simulation side = run(scenarioPreset(ScenarioKind::sidePole));
+        const Glazing& glazing = side.glazing();
+        std::size_t window = 0;
+        while (window < glazing.panes.size() && glazing.panes[window].kind != PaneKind::frontLeft)
+            ++window;
+        suite.check(window < glazing.panes.size() && glazing.broken[window] < 0.05f, "the pole breaks the driver's window");
+        Occupant kept(side.scene(), 0, {.present = true, .belted = true, .airbag = true, .sideAirbag = true});
+        kept.follow(side.frames(), glazing.broken);
+        Occupant out(side.scene(), 0, {.present = true, .belted = true, .airbag = true, .sideAirbag = false});
+        out.follow(side.frames(), glazing.broken);
+        suite.check(kept.injuries().ejection == 0, "with a curtain, nothing of the dummy leaves");
+        suite.within(out.injuries().ejection, 0.03, 0.5, "without it, the head and little else goes through the opening");
+        // Were the glass still whole, it would hold the dummy until the dummy broke it.
+        Occupant behindGlass(side.scene(), 0, {.present = true, .belted = true, .airbag = true, .sideAirbag = false});
+        behindGlass.follow(side.frames());
+        suite.check(behindGlass.injuries().ejection == 0 || (!behindGlass.strikes().empty() && behindGlass.strikes().front().pane == window),
+                    std::format("glass that the structure left whole holds until the dummy breaks it ({} strike(s))", behindGlass.strikes().size()));
+
+        // Belted, the driver of a frontal impact does not reach the glass.
+        Simulation frontal = run(scenarioPreset(ScenarioKind::fullWidthFrontal));
+        Occupant belted(frontal.scene(), 0, {});
+        belted.follow(frontal.frames(), frontal.glazing().broken);
+        suite.check(belted.strikes().empty() && belted.injuries().ejection == 0, "belted: no glass broken, nothing outside");
+        // Unbelted and without an airbag, the head stars the windscreen, which holds.
+        Occupant loose(frontal.scene(), 0, {.present = true, .belted = false, .airbag = false});
+        loose.follow(frontal.frames(), frontal.glazing().broken);
+        suite.check(loose.strikes().size() == 1 && !loose.strikes().front().through, "unbelted at 50 km/h: the head cracks the windscreen");
+        suite.check(loose.injuries().ejection == 0, "which holds");
+        for (const GlassStrike& strike : loose.strikes())
+            frontal.strike(strike.pane, strike.time, strike.where, strike.through);
+        const Pane& windscreen = frontal.glazing().panes[loose.strikes().front().pane];
+        std::size_t cracked = 0, gone = 0;
+        for (const std::uint32_t triangle : windscreen.triangles) {
+            cracked += frontal.glazing().cracked[triangle] < never;
+            gone += frontal.glazing().gone[triangle] < never;
+        }
+        suite.check(windscreen.kind == PaneKind::windscreen && cracked > 0 && gone == 0, std::format("the glass is starred where the head hit ({} elements)", cracked));
+
+        // At twice the speed the laminate tears and part of the dummy goes through.
+        Scenario fast = scenarioPreset(ScenarioKind::fullWidthFrontal);
+        fast.speed = kilometresPerHour(110);
+        Simulation violent = run(fast);
+        Occupant thrown(violent.scene(), 0, {.present = true, .belted = false, .airbag = false});
+        thrown.follow(violent.frames(), violent.glazing().broken);
+        const bool through = std::ranges::any_of(thrown.strikes(), &GlassStrike::through);
+        suite.check(through, "unbelted at 110 km/h: the windscreen is torn");
+        suite.within(thrown.injuries().ejection, 0.05, 1.0, "and part of the dummy is outside");
+        for (const GlassStrike& strike : thrown.strikes())
+            violent.strike(strike.pane, strike.time, strike.where, strike.through);
+        gone = 0;
+        for (const std::uint32_t triangle : violent.glazing().panes[thrown.strikes().front().pane].triangles)
+            gone += violent.glazing().gone[triangle] < never;
+        suite.check(gone > 0, std::format("through a hole in the glass ({} elements)", gone));
+    });
+
     suite.test("injury risk grows with the criterion", [&] {
         suite.check(chestInjuryRisk(0.020) < chestInjuryRisk(0.040) && chestInjuryRisk(0.040) < chestInjuryRisk(0.063), "chest");
         suite.within(chestInjuryRisk(0.063), 0.2, 0.7, "chest risk at the limit");

@@ -144,6 +144,10 @@ struct Pane {
     PaneKind kind = PaneKind::windscreen;
     bool laminated = false;
     std::vector<std::uint32_t> triangles;  ///< of the mesh of the vehicle
+    // The opening the pane closes, in the frame the vehicle was built in: a rectangle around `centre`, in the plane of
+    // normal `outward`, with `across` horizontal and `up` along the glass.
+    Vec3 centre, outward, across, up;
+    double halfAcross = 0, halfUp = 0;
 };
 
 struct Vehicle {

@@ -139,6 +139,7 @@ struct Shard {
     float time = 0;            ///< s
     float size = 0.03f;        ///< m
     std::uint32_t seed = 0;    ///< tells the shards apart: how each one is turned
+    std::uint32_t pane = 0;    ///< the pane it comes from
 
     /// Where the shard is at `instant`, s: a free fall down to the ground, where it stays.
     [[nodiscard]] Vec3f at(double instant) const;
@@ -211,6 +212,10 @@ public:
     /// When each triangle left the structure, or infinity: a ruptured element, a piece of a pane that shattered.
     [[nodiscard]] std::span<const float> triangleFailure() const;
     [[nodiscard]] const Glazing& glazing() const;
+    /// Something other than the structure hit a pane at `time`, at the point `where` of the world: the head of a dummy. A
+    /// tempered pane shatters. A laminated one cracks around the point, and with `through` it is torn there and leaves a
+    /// hole. The structure, already computed, keeps the stiffness of the pane.
+    void strike(std::size_t pane, double time, const Vec3& where, bool through);
     /// Figures of merit of the run so far.
     [[nodiscard]] Summary summary() const;
     /// The acceleration of the passenger cell filtered to CFC 60, g.

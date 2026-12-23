@@ -101,7 +101,7 @@ public:
         beltLine = spec.hoodHeight + 0.03;
         sFrontAxle = spec.frontOverhang;
         sRearAxle = spec.frontOverhang + spec.wheelbase;
-        sBPillar = sCowl + 1.12;
+        sBPillar = sCowl + 1.42;
         vehicle.cowlX = -sCowl;
     }
 
@@ -657,9 +657,39 @@ private:
                                               : (centroid.y > 0 ? PaneKind::rearLeft : PaneKind::rearRight);
             panes[static_cast<std::size_t>(kind)].triangles.push_back(t);
         }
-        for (Pane& pane : panes)
-            if (!pane.triangles.empty())
-                vehicle.panes.push_back(std::move(pane));
+        const Vec3 inside{-sBPillar, 0, beltLine};
+        for (Pane& pane : panes) {
+            if (pane.triangles.empty())
+                continue;
+            // The rectangle that frames the glass, in its mean plane.
+            Vec3 normal, sum;
+            std::vector<std::uint32_t> nodes;
+            for (const std::uint32_t t : pane.triangles) {
+                const auto& n = mesh().triangles[t].nodes;
+                normal += cross(mesh().nodes[n[1]] - mesh().nodes[n[0]], mesh().nodes[n[2]] - mesh().nodes[n[0]]);
+                nodes.insert(nodes.end(), n.begin(), n.end());
+            }
+            for (const std::uint32_t node : nodes)
+                sum += mesh().nodes[node];
+            const Vec3 middle = sum / static_cast<double>(nodes.size());
+            pane.outward = normalized(normal, Vec3{0, 0, 1});
+            if (dot(pane.outward, middle - inside) < 0)
+                pane.outward = pane.outward * -1.0;
+            pane.across = normalized(cross(Vec3{0, 0, 1}, pane.outward), Vec3{0, 1, 0});
+            pane.up = cross(pane.outward, pane.across);
+            double lowAcross = 1e9, highAcross = -1e9, lowUp = 1e9, highUp = -1e9;
+            for (const std::uint32_t node : nodes) {
+                const Vec3 d = mesh().nodes[node] - middle;
+                lowAcross = std::min(lowAcross, dot(d, pane.across));
+                highAcross = std::max(highAcross, dot(d, pane.across));
+                lowUp = std::min(lowUp, dot(d, pane.up));
+                highUp = std::max(highUp, dot(d, pane.up));
+            }
+            pane.centre = middle + pane.across * (0.5 * (lowAcross + highAcross)) + pane.up * (0.5 * (lowUp + highUp));
+            pane.halfAcross = 0.5 * (highAcross - lowAcross);
+            pane.halfUp = 0.5 * (highUp - lowUp);
+            vehicle.panes.push_back(std::move(pane));
+        }
     }
 
     void buildSeats() {

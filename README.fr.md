@@ -202,6 +202,15 @@ les positions des nœuds, et valent donc pour les quatre méthodes.
 - **Le verre trempé** part d'un coup : le panneau entier quitte la structure, qui perd sa raideur, et devient des éclats
   qui gardent la vitesse qu'avait le verre, se dispersent un peu et tombent au sol.
 
+Un mannequin brise aussi le verre, et ne quitte le véhicule que par une ouverture. À côté de lui, la porte le retient
+sous la ceinture de caisse et la vitre au-dessus : le verre trempé cède sous un effort de 2 kN, et une fois parti, quel
+que soit ce qui l'a brisé, plus rien ne retient la tête sinon un rideau gonflable, que l'encadrement de la vitre tient
+tendu. Devant, le pare-brise feuilleté s'enfonce sous la tête, s'étoile autour du point d'impact, et se déchire après
+14 cm d'enfoncement : ce qui suit passe par le trou. Un corps sorti rencontre le sol et l'obstacle. Les résultats donnent
+la part de la masse du mannequin qui est hors du véhicule, en éjection partielle ou complète. Avec ce modèle, un
+conducteur non ceinturé étoile le pare-brise à 50 km/h et le déchire vers 100 km/h, et contre un poteau un conducteur
+ceinturé sans rideau passe la tête par la vitre et heurte le poteau.
+
 `impactsim run` indique les panneaux brisés et à quel instant ; l'interface les liste sous les chiffres de la structure.
 La quantité de verre brisé dépend de la méthode, chacune donnant sa raideur au pavillon : les éléments finis gardent
 l'habitacle rigide et brisent peu de verre en choc frontal, là où les modèles masses-liaisons et par positions en brisent
@@ -258,6 +267,10 @@ répertoire `ui` devant ceux qui sont embarqués.
 - Le verre se brise sur des critères de déformation, non de contrainte sur un défaut : l'instant de rupture d'un panneau
   est indicatif. Les éclats sont dessinés plus gros que ceux d'une vraie vitre, ne heurtent que le sol et traversent le
   véhicule en tombant.
+- Une vitre brisée par un mannequin ne l'est que pour l'image et pour ce mannequin : la structure, calculée d'abord,
+  garde sa raideur, et l'autre mannequin la trouve encore entière. Chaque mannequin connaît la vitre à côté de lui et le
+  pare-brise ; il ne peut pas sortir par une autre ouverture, et le véhicule adverse n'est pas un obstacle pour un corps
+  sorti.
 - Deux véhicules se rencontrent sur un plan rigide : ni chevauchement ni encastrement, pas d'imbrication des structures,
   chocs frontaux uniquement, pas de mannequins dans le véhicule adverse. Dans l'interface, la caméra qui suit le véhicule
   suit le premier.

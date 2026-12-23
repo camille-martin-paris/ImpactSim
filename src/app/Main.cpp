@@ -40,7 +40,7 @@ int usage() {
     std::println("render: --png <file> [--time <s>] [--mode wireframe|hiddenLine|shaded|plasticStrain|stress|deformation|xray|realistic]");
     std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>] [--no-obstacle]");
     std::println("        [--sequence <n>]   n pictures from the start to --time, numbered");
-    std::println("  --unbelted  --no-airbag (frontal and side)  --no-side-airbag  --no-passenger");
+    std::println("  --unbelted  --no-airbag (frontal and side)  --no-side-airbag  --passenger  --no-passenger");
     return 2;
 }
 
@@ -146,6 +146,8 @@ int main(int argc, char** argv) {
             scenario.driver.airbag = scenario.passenger.airbag = scenario.driver.sideAirbag = scenario.passenger.sideAirbag = false;
         } else if (arguments[i] == "--no-passenger") {
             scenario.passenger.present = false;
+        } else if (arguments[i] == "--passenger") {
+            scenario.passenger.present = true;
         } else if (arguments[i] == "--csv") {
             csvPath = value();
         } else if (arguments[i] == "--obj") {
@@ -190,7 +192,9 @@ int main(int argc, char** argv) {
         for (std::size_t seat = 0; seat < setups.size(); ++seat)
             if (setups[seat].present) {
                 dummies.emplace_back(simulation.scene(), seat, setups[seat]);
-                dummies.back().follow(frames);
+                dummies.back().follow(frames, simulation.glazing().broken);
+                for (const GlassStrike& strike : dummies.back().strikes())
+                    simulation.strike(strike.pane, strike.time, strike.where, strike.through);
             }
         const auto centreOf = [](const Frame& frame) {
             Vec3 low{1e9, 1e9, 1e9}, high{-1e9, -1e9, -1e9};
@@ -250,6 +254,30 @@ int main(int argc, char** argv) {
                          simulation.scene().opponent->vehicle.spec.name, simulation.scene().opponent->vehicle.mesh.totalMass(),
                          toKilometresPerHour(scenario.opponentSpeed), toKilometresPerHour(summary.opponentVelocityChange), summary.opponentPeakDeceleration,
                          summary.opponentCrush * 1000, summary.momentumError * 100);
+        std::vector<Occupant> occupants;
+        const std::array setups{scenario.driver, scenario.passenger};
+        for (std::size_t seat = 0; seat < setups.size(); ++seat)
+            if (setups[seat].present) {
+                Occupant& occupant = occupants.emplace_back(simulation.scene(), seat, setups[seat]);
+                occupant.follow(simulation.frames(), simulation.glazing().broken);
+                for (const GlassStrike& strike : occupant.strikes()) {
+                    simulation.strike(strike.pane, strike.time, strike.where, strike.through);
+                    std::println("{}: {} the {} at {:.0f} ms", seat == 0 ? "driver" : "passenger", strike.through ? "goes through" : "breaks",
+                                 name(simulation.scene().vehicle.panes[strike.pane].kind), strike.time * 1000);
+                }
+                const Injuries injuries = occupant.injuries();
+                std::println("{} ({}{}): HIC15 {:.0f}, chest {:.1f} g over 3 ms, chest deflection {:.0f} mm, femurs {:.1f} / {:.1f} kN, Nij {:.2f}, belt {:.1f} kN",
+                             seat == 0 ? "driver" : "passenger", setups[seat].belted ? "belted" : "unbelted", setups[seat].airbag ? ", airbag" : "",
+                             injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
+                             injuries.neckInjury, injuries.shoulderBeltPeak / 1000);
+                std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms, airbag up to {:.0f} kPa above the atmosphere",
+                             injuries.hicStart * 1000, injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000, injuries.airbagPeak / 1000);
+                std::println("  risk: head {:.1f} %, chest {:.1f} %, neck {:.1f} %, femur {:.1f} %, combined {:.1f} %", injuries.headRisk * 100,
+                             injuries.chestRisk * 100, injuries.neckRisk * 100, injuries.femurRisk * 100, injuries.combinedRisk * 100);
+                if (injuries.ejection > 0.005)
+                    std::println("  ejection: up to {:.0f} % of the dummy outside the vehicle, {:.0f} % at the end ({})", injuries.ejection * 100,
+                                 injuries.ejectionEnd * 100, injuries.ejection > 0.995 ? "complete" : "partial");
+            }
         {
             // The glazing: what cracked, what shattered, and when.
             const Glazing& glazing = simulation.glazing();
@@ -269,30 +297,15 @@ int main(int argc, char** argv) {
             }
             std::println("glazing: {}", text.empty() ? std::string("intact") : text + std::format("; {} shards", glazing.shards.size()));
         }
-        std::vector<Occupant> occupants;
-        const std::array setups{scenario.driver, scenario.passenger};
-        for (std::size_t seat = 0; seat < setups.size(); ++seat)
-            if (setups[seat].present) {
-                Occupant& occupant = occupants.emplace_back(simulation.scene(), seat, setups[seat]);
-                occupant.follow(simulation.frames());
-                const Injuries injuries = occupant.injuries();
-                std::println("{} ({}{}): HIC15 {:.0f}, chest {:.1f} g over 3 ms, chest deflection {:.0f} mm, femurs {:.1f} / {:.1f} kN, Nij {:.2f}, belt {:.1f} kN",
-                             seat == 0 ? "driver" : "passenger", setups[seat].belted ? "belted" : "unbelted", setups[seat].airbag ? ", airbag" : "",
-                             injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
-                             injuries.neckInjury, injuries.shoulderBeltPeak / 1000);
-                std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms, airbag up to {:.0f} kPa above the atmosphere",
-                             injuries.hicStart * 1000, injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000, injuries.airbagPeak / 1000);
-                std::println("  risk: head {:.1f} %, chest {:.1f} %, neck {:.1f} %, femur {:.1f} %, combined {:.1f} %", injuries.headRisk * 100,
-                             injuries.chestRisk * 100, injuries.neckRisk * 100, injuries.femurRisk * 100, injuries.combinedRisk * 100);
-            }
+
         if (!injuryPath.empty()) {
-            std::string text = "time_s,occupant,head_g,chest_g,neck_axial_N,neck_moment_Nm,femur_left_N,femur_right_N,shoulder_belt_N,chest_deflection_m,airbag_gauge_Pa\n";
+            std::string text = "time_s,occupant,head_g,chest_g,neck_axial_N,neck_moment_Nm,femur_left_N,femur_right_N,shoulder_belt_N,chest_deflection_m,airbag_gauge_Pa,outside\n";
             for (std::size_t o = 0; o < occupants.size(); ++o) {
                 const InjuryChannels& c = occupants[o].channels();
                 for (std::size_t i = 0; i < c.size(); ++i)
-                    text += std::format("{:.4f},{},{:.2f},{:.2f},{:.0f},{:.1f},{:.0f},{:.0f},{:.0f},{:.4f},{:.0f}\n", static_cast<double>(i) * c.period, o,
+                    text += std::format("{:.4f},{},{:.2f},{:.2f},{:.0f},{:.1f},{:.0f},{:.0f},{:.0f},{:.4f},{:.0f},{:.3f}\n", static_cast<double>(i) * c.period, o,
                                         c.headAcceleration[i], c.chestAcceleration[i], c.neckAxialForce[i], c.neckMoment[i], c.femurLeft[i],
-                                        c.femurRight[i], c.shoulderBeltForce[i], c.chestDeflection[i], c.airbagPressure[i]);
+                                        c.femurRight[i], c.shoulderBeltForce[i], c.chestDeflection[i], c.airbagPressure[i], c.ejection[i]);
             }
             if (!save(injuryPath, text))
                 return 1;
