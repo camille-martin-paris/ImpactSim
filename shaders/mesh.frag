@@ -116,6 +116,12 @@ void main() {
         } else if (surface == metal || surface == steel) {
             albedo *= 0.75 + 0.5 * grain.r;
             roughness = 0.45; metallic = 0.9;
+        } else if (surface == stainless) {
+            // Brushed along the length of the vehicle: fine streaks, and a sheen that follows them.
+            float streak = texture(textures, vec3(texturePosition.x * 0.7, (texturePosition.y + texturePosition.z) * 26.0, 0.0)).r;
+            albedo *= 0.80 + 0.40 * streak;
+            roughness = 0.30 + 0.10 * streak; metallic = 1.0;
+            normal = normalize(normal + vec3(0.0, streak - 0.5, streak - 0.5) * 0.05);
         } else if (surface == glass) {
             albedo = vec3(0.02, 0.03, 0.035);
             roughness = 0.05; coat = 1.0;
