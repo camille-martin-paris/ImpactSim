@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 module;
 #include <vulkan/vulkan_core.h>
-#if defined(_WIN32)
-extern "C" {
-__declspec(dllimport) void* __stdcall LoadLibraryA(const char* name);
-__declspec(dllimport) void* __stdcall GetProcAddress(void* library, const char* name);
-}
-#else
-#include <dlfcn.h>
-#endif
+#include "Library.hpp"
 module impactsim.render;
 
 import std;
