@@ -46,7 +46,7 @@ export const texts = {
     "seat.driver": "Driver", "seat.passenger": "Passenger",
     "scenario.fullWidthFrontal": "Full-width frontal", "scenario.offsetDeformable": "Offset frontal, deformable barrier", "scenario.smallOverlap": "Small overlap",
     "scenario.frontalPole": "Frontal pole", "scenario.sidePole": "Side pole", "scenario.obliqueWall": "Oblique wall", "scenario.vehicleToVehicle": "Two vehicles", "setup.opponent": "Opposing vehicle", "setup.opponentSpeed": "Opposing speed", "against": "against",
-    "series.vehicle": "Vehicle", "series.opponent": "Opponent", "tile.opponentPeak": "Opponent peak", "tile.opponentCrush": "Opponent crush", "tile.opponentDeltaV": "Opponent ΔV",
+    "series.vehicle": "Vehicle", "series.opponent": "Opponent", "tile.opponentPeak": "Opp. decel.", "tile.opponentCrush": "Opp. crush", "tile.opponentDeltaV": "Opp. ΔV",
     "vehicle.cityCar": "City car", "vehicle.sedan": "Sedan", "vehicle.suv": "SUV", "vehicle.van": "Van",
     "solver.lumpedParameter": "Lumped parameters", "solver.lumpedParameter.note": "A few masses and nonlinear springs. Instant.",
     "solver.massSpring": "Mass-spring", "solver.massSpring.note": "Heavy nodes joined by elastic-plastic bars.",
