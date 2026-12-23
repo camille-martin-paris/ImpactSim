@@ -18,6 +18,7 @@ parser.add_argument("output", help="the GIF to write")
 parser.add_argument("--vehicle", default="delorean")
 parser.add_argument("--scenario", default="fullWidthFrontal")
 parser.add_argument("--solver", default="finiteElement")
+parser.add_argument("--mesh", type=float, default=0.06, help="edge length of the shell, in metres")
 parser.add_argument("--time", type=float, default=0.11, help="simulated seconds shown")
 parser.add_argument("--pictures", type=int, default=45)
 parser.add_argument("--views", nargs="+", default=["realistic", "stress"])
@@ -32,7 +33,7 @@ with tempfile.TemporaryDirectory() as directory:
     strips = []
     for view in options.views:
         # Drawn at twice the size and reduced: smoother edges than the renderer's own on thin lines.
-        subprocess.run([options.impactsim, "render", "--vehicle", options.vehicle, "--scenario", options.scenario, "--solver", options.solver,
+        subprocess.run([options.impactsim, "render", "--vehicle", options.vehicle, "--scenario", options.scenario, "--solver", options.solver, "--mesh", str(options.mesh),
                         "--time", str(options.time), "--mode", view, "--sequence", str(options.pictures), "--width", str(2 * options.width),
                         "--height", str(2 * options.height), "--yaw", str(options.yaw), "--pitch", str(options.pitch), "--distance", str(options.distance),
                         "--png", str(pathlib.Path(directory) / f"{view}.png")], check=True)
