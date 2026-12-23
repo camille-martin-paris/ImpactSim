@@ -63,6 +63,15 @@ std::optional<std::uint32_t> Obstacle::faceCell(const Vec3& p) const {
     return cz * gridY + cy;
 }
 
+std::pair<double, Vec3> Obstacle::sideInset(const Vec3& p) const {
+    const Quat rotation = Quat::fromAxisAngle({0, 0, 1}, yaw);
+    const Vec3 local = rotation.inverseRotate(p - centre);
+    const double insetY = halfExtent.y - std::abs(local.y), insetZ = halfExtent.z - std::abs(local.z);
+    if (insetY < insetZ)
+        return {insetY, rotation.rotate({0, local.y < 0 ? -1.0 : 1.0, 0})};
+    return {insetZ, {0, 0, local.z < 0 ? -1.0 : 1.0}};
+}
+
 Vec3 Obstacle::cellCentre(std::uint32_t cell) const {
     const double y = -halfExtent.y + 2 * halfExtent.y * (static_cast<double>(cell % gridY) + 0.5) / gridY;
     const double z = -halfExtent.z + 2 * halfExtent.z * (static_cast<double>(cell / gridY) + 0.5) / gridZ;

@@ -9,6 +9,12 @@ impactsim_module_library(impactsim_model
     SOURCES model/Mesh.cpp model/Vehicle.cpp model/Scene.cpp)
 target_link_libraries(impactsim_model PUBLIC impactsim_core)
 
+impactsim_module_library(impactsim_physics
+    MODULES physics/Physics.cppm physics/Api.cppm physics/Internal.cppm
+    SOURCES physics/Explicit.cpp physics/FiniteElement.cpp physics/MassSpring.cpp physics/PositionBased.cpp
+            physics/LumpedParameter.cpp physics/Simulation.cpp)
+target_link_libraries(impactsim_physics PUBLIC impactsim_model impactsim_core)
+
 add_executable(impactsim app/Main.cpp)
 set_target_properties(impactsim PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
-target_link_libraries(impactsim PRIVATE impactsim_model impactsim_core impactsim_warnings)
+target_link_libraries(impactsim PRIVATE impactsim_physics impactsim_model impactsim_core impactsim_warnings)

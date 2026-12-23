@@ -11,3 +11,4 @@ endfunction()
 
 impactsim_test(core_tests CoreTests.cpp impactsim_core)
 impactsim_test(model_tests ModelTests.cpp impactsim_model impactsim_core)
+impactsim_test(physics_tests PhysicsTests.cpp impactsim_physics impactsim_model impactsim_core)

@@ -168,6 +168,9 @@ struct Obstacle {
     [[nodiscard]] std::pair<double, Vec3> distance(const Vec3& p) const;
     /// For a deformable barrier: the cell of the face in front of `p`, if `p` is in front of that face.
     [[nodiscard]] std::optional<std::uint32_t> faceCell(const Vec3& p) const;
+    /// For a point within the outline of the face: the distance to the nearest side of the barrier, and that side's outward
+    /// normal. A point deeper in the honeycomb than this came in through the side.
+    [[nodiscard]] std::pair<double, Vec3> sideInset(const Vec3& p) const;
     /// Unit normal of the face the vehicle meets, pointing at the vehicle.
     [[nodiscard]] Vec3 faceNormal() const;
     /// Signed distance to the obstacle with its deformable layer intact.
