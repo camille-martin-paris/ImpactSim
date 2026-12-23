@@ -207,5 +207,61 @@ int main() {
         suite.check(simulation.summary().momentumError < 0.05, std::format("momentum is kept ({:.2f} %)", simulation.summary().momentumError * 100));
     });
 
+    suite.test("a pole in the side shatters the tempered glass it meets, and the shards fall", [&] {
+        for (const SolverKind kind : solvers) {
+            Simulation simulation(coarse(ScenarioKind::sidePole, kind));
+            while (simulation.advance(10.0)) {
+            }
+            const Glazing& glazing = simulation.glazing();
+            const auto pane = [&](PaneKind which) {
+                for (std::size_t p = 0; p < glazing.panes.size(); ++p)
+                    if (glazing.panes[p].kind == which)
+                        return p;
+                return glazing.panes.size();
+            };
+            const std::size_t struck = pane(PaneKind::frontLeft);
+            suite.check(struck < glazing.panes.size() && !glazing.panes[struck].laminated, "the driver's window is of tempered glass");
+            suite.check(glazing.broken[struck] < 0.05f, std::format("{}: it breaks early ({:.0f} ms)", name(kind), glazing.broken[struck] * 1000));
+            bool whole = true;
+            for (const std::uint32_t triangle : glazing.panes[struck].triangles)
+                whole = whole && glazing.gone[triangle] == glazing.broken[struck] && simulation.triangleFailure()[triangle] == glazing.broken[struck];
+            suite.check(whole, "the whole pane leaves at once");
+            suite.check(glazing.shards.size() > 50, std::format("as shards ({})", glazing.shards.size()));
+            bool fell = true, started = true;
+            for (const Shard& shard : glazing.shards) {
+                started = started && shard.at(shard.time).z == shard.position.z && shard.position.z > 0.5f;
+                fell = fell && shard.at(5.0).z < 0.01f && shard.at(5.0).z == shard.at(6.0).z;
+            }
+            suite.check(started && fell, "which start in the frame of the window and end on the ground");
+        }
+    });
+
+    suite.test("laminated glass cracks and stays in its frame", [&] {
+        const float never = std::numeric_limits<float>::infinity();
+        Simulation simulation(coarse(ScenarioKind::smallOverlap, SolverKind::massSpring));
+        while (simulation.advance(10.0)) {
+        }
+        const Glazing& glazing = simulation.glazing();
+        const Pane& windscreen = glazing.panes.front();
+        suite.check(windscreen.kind == PaneKind::windscreen && windscreen.laminated, "the windscreen is laminated");
+        suite.check(glazing.broken[0] < never, std::format("it cracks ({:.0f} ms)", glazing.broken[0] * 1000));
+        std::size_t cracked = 0, gone = 0;
+        for (const std::uint32_t triangle : windscreen.triangles) {
+            cracked += glazing.cracked[triangle] < never;
+            gone += glazing.gone[triangle] < never;
+        }
+        suite.check(cracked > windscreen.triangles.size() / 4, std::format("the cracks run ({} of {} elements)", cracked, windscreen.triangles.size()));
+        suite.check(gone == 0, "and no piece leaves");
+        // Without anything to break it, the glazing is whole.
+        Scenario slow = coarse(ScenarioKind::fullWidthFrontal, SolverKind::finiteElement);
+        slow.speed = kilometresPerHour(8);
+        slow.duration = 0.06;
+        Simulation gentle(slow);
+        while (gentle.advance(10.0)) {
+        }
+        suite.check(std::ranges::all_of(gentle.glazing().broken, [&](float time) { return time == never; }), "a bump at 8 km/h breaks nothing");
+        suite.check(gentle.glazing().shards.empty(), "and sheds nothing");
+    });
+
     return suite.result();
 }

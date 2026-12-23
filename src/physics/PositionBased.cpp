@@ -159,6 +159,21 @@ public:
         return result;
     }
 
+    void release(std::span<const std::uint32_t> triangles) override {
+        StructuralSolver::release(triangles);
+        for (Constraint& c : constraints) {
+            if (c.broken || c.triangle[0] == ~0u)
+                continue;
+            bool held = false;
+            for (const std::uint32_t triangle : c.triangle)
+                held = held || (triangle != ~0u && failure[triangle] == never);
+            if (!held) {
+                c.broken = true;
+                c.force = 0;
+            }
+        }
+    }
+
     void nodalFields(std::span<float> plasticStrain, std::span<float> stress) const override {
         std::ranges::fill(plasticStrain, 0.0f);
         std::ranges::fill(stress, 0.0f);

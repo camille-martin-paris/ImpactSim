@@ -93,7 +93,7 @@ public:
     explicit Builder(const VehicleSpec& specification) : spec(specification), h(spec.meshSize), minimumHeight(0.16 * spec.meshSize) {
         vehicle.spec = spec;
         mesh().materials = {materials::mildSteel(), materials::highStrengthSteel(), materials::boronSteel(), materials::aluminium(),
-                            materials::glass(), materials::polymer(), materials::rubber()};
+                            materials::laminatedGlass(), materials::polymer(), materials::rubber(), materials::temperedGlass()};
         sCowl = spec.hoodLength;
         sRoofStart = spec.hoodLength + spec.windscreenRun;
         sRoofEnd = spec.roofEnd;
@@ -107,6 +107,7 @@ public:
 
     Vehicle build() {
         buildShell();
+        buildPanes();
         buildFrontStructure();
         buildPowertrain();
         buildWheels();
@@ -116,7 +117,7 @@ public:
     }
 
 private:
-    enum Material : std::uint32_t { mild, highStrength, boron, aluminium, glass, polymer, rubber };
+    enum Material : std::uint32_t { mild, highStrength, boron, aluminium, laminated, polymer, rubber, tempered };
 
     Mesh& mesh() { return vehicle.mesh; }
 
@@ -263,15 +264,15 @@ private:
             const std::array<float, 3> tint{0.30f, 0.42f, 0.46f};
             if (s < sRoofStart - 0.03)
                 return side ? part("A pillars", PartKind::structure, Surface::paint, boron, 0.0016, paint)
-                            : part("windscreen", PartKind::glass, Surface::glass, glass, 0.0045, tint);
+                            : part("windscreen", PartKind::glass, Surface::glass, laminated, 0.0045, tint);
             if (s > sRoofEnd + 0.03)
                 return side ? part("C pillars", PartKind::structure, Surface::paint, boron, 0.0016, paint)
-                            : part("rear window", PartKind::glass, Surface::glass, glass, 0.004, tint);
+                            : part("rear window", PartKind::glass, Surface::glass, tempered, 0.004, tint);
             if (normal.z > 0.72)
                 return part("roof", PartKind::panel, Surface::paint, mild, 0.0008, paint);
             if (std::abs(s - sBPillar) < 0.065 || centroid.z > top(s) - 0.10 || s < sRoofStart + 0.10 || s > sRoofEnd - 0.10)
                 return part("B pillars and roof rails", PartKind::structure, Surface::paint, boron, 0.0016, paint);
-            return part("side windows", PartKind::glass, Surface::glass, glass, 0.004, tint);
+            return part("side windows", PartKind::glass, Surface::glass, tempered, 0.004, tint);
         }
         if (normal.z > 0.7) {
             if (s < sCowl + 0.03)
@@ -634,6 +635,31 @@ private:
         }
         for (const std::uint32_t node : carriers)
             mesh().addedMass[node] += remaining / static_cast<double>(carriers.size());
+    }
+
+    /// The glazing, pane by pane, from the glass of the shell.
+    void buildPanes() {
+        std::array<Pane, paneKindCount> panes;
+        for (int kind = 0; kind < paneKindCount; ++kind)
+            panes[static_cast<std::size_t>(kind)].kind = static_cast<PaneKind>(kind);
+        panes[0].laminated = true;
+        for (std::uint32_t t = 0; t < mesh().triangles.size(); ++t) {
+            const Triangle& triangle = mesh().triangles[t];
+            const Part& part = mesh().parts[triangle.part];
+            if (part.kind != PartKind::glass)
+                continue;
+            const Vec3 centroid = (mesh().nodes[triangle.nodes[0]] + mesh().nodes[triangle.nodes[1]] + mesh().nodes[triangle.nodes[2]]) / 3.0;
+            PaneKind kind = PaneKind::windscreen;
+            if (part.name == "rear window")
+                kind = PaneKind::rearWindow;
+            else if (part.name == "side windows")
+                kind = -centroid.x < sBPillar ? (centroid.y > 0 ? PaneKind::frontLeft : PaneKind::frontRight)
+                                              : (centroid.y > 0 ? PaneKind::rearLeft : PaneKind::rearRight);
+            panes[static_cast<std::size_t>(kind)].triangles.push_back(t);
+        }
+        for (Pane& pane : panes)
+            if (!pane.triangles.empty())
+                vehicle.panes.push_back(std::move(pane));
     }
 
     void buildSeats() {

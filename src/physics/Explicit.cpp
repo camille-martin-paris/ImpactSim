@@ -65,6 +65,7 @@ EdgeSection edgeSection(const Mesh& mesh, const Edge& edge) {
     EdgeSection result;
     const double l = length(mesh.nodes[edge.b] - mesh.nodes[edge.a]);
     double yieldStress = 0, hardening = 0, weight = 0;
+    bool ductile = false;
     for (std::uint32_t k = 0; k < std::min<std::uint32_t>(edge.count, 2); ++k) {
         const Triangle& triangle = mesh.triangles[edge.triangle[k]];
         const Part& part = mesh.parts[triangle.part];
@@ -78,11 +79,15 @@ EdgeSection edgeSection(const Mesh& mesh, const Edge& edge) {
         yieldStress += material.yieldStress * section;
         hardening += material.hardeningModulus * section;
         weight += section;
-        if (material.brittle) {
-            result.brittle = true;
+        // Glass breaks; the edge it shares with its frame is the frame's, and stays.
+        if (material.brittle)
             result.failure = std::min(result.failure, material.failureStrain);
-        }
+        else
+            ductile = true;
     }
+    result.brittle = !ductile && result.failure < 1e29;
+    if (!result.brittle)
+        result.failure = 1e30;
     result.yield = yieldStress;
     result.hardening = weight > 0 ? hardening / l : 0.0;
     return result;
@@ -130,6 +135,20 @@ BarEnergies applyBars(std::span<Bar> bars, std::span<const Vec3> x, std::span<co
         f[bar.b] -= pull;
     }
     return energies;
+}
+
+void releaseBars(std::span<Bar> bars, std::span<const float> triangleFailure) {
+    for (Bar& bar : bars) {
+        if (bar.broken || bar.triangle[0] == ~0u)
+            continue;
+        bool held = false;
+        for (const std::uint32_t triangle : bar.triangle)
+            held = held || (triangle != ~0u && triangleFailure[triangle] == never);
+        if (!held) {
+            bar.broken = true;
+            bar.force = 0;
+        }
+    }
 }
 
 // -------------------------------------------------------------------------------------------------------------- contact

@@ -191,6 +191,23 @@ tools/capture-interface.py build/release/bin/impactsim docs/interface.gif --lang
 
 After changing a shader, `tools/compile-shaders.py` (which needs `glslang`) regenerates `src/render/Shaders.inc`.
 
+## Glazing
+
+The glass of the body is made of panes: a laminated windscreen, and tempered side and rear windows. A pane breaks when
+the structure strains one of its elements beyond what glass takes, when the obstacle reaches it, or when its frame is
+strained or warped beyond what a sheet of glass follows (the bending limit is that of a sheet whose surface reaches the
+strength of the glass). The last two are read on the positions of the nodes, so that they hold for the four solvers.
+
+- **Laminated glass** cracks and stays on its interlayer: the cracks start where the glass broke and run, one ring of
+  elements per millisecond, through the glass that is strained. The realistic and shaded views draw it crazed.
+- **Tempered glass** goes at once: the whole pane leaves the structure, which loses its stiffness, and becomes shards
+  that keep the velocity the glass had, scatter a little and fall to the ground.
+
+`impactsim run` reports the panes that broke and when; the interface lists them under the figures of the structure.
+How much glass breaks depends on the solver, since each gives the greenhouse its own stiffness: the finite elements
+keep the passenger cell stiff and break little glass in a frontal impact, where the mass-spring and position-based
+models break most of it.
+
 ## Two vehicles
 
 `vehicleToVehicle` runs two vehicles head-on: any of the four against any other, each at its own speed, with a full
@@ -237,6 +254,8 @@ the files of the `ui` directory ahead of the embedded ones.
 - The dummies follow the passenger cell without acting on it. Chest deflection is estimated from loads, not measured on
   a deformable rib cage. The criteria are those of a frontal impact: they are not relevant in a side impact.
 - Intrusion in a side impact against a pole is probably overestimated.
+- Glass breaks on criteria of strain, not of stress at a flaw: when a pane breaks is indicative. The shards are drawn
+  larger than those of a real pane, do not collide with anything but the ground, and fall through the vehicle.
 - Two vehicles meet on a flat rigid plane: no override or underride, no interlocking of their structures, head-on
   impacts only, and no dummies in the opposing vehicle. In the interface, a camera that follows the vehicle follows the
   first one.

@@ -54,6 +54,8 @@ struct RenderScene {
     const Frame* frame = nullptr;
     std::span<const float> triangleFailure;
     std::span<const OccupantFrame> occupants;
+    std::span<const float> triangleCrack{};  ///< when each triangle cracked, for laminated glass that stays in place
+    std::span<const Shard> shards{};         ///< of the panes that shattered
 };
 
 /// The value at the top of the colour scale for a fringe mode, with its unit; {0, ""} for the other modes.

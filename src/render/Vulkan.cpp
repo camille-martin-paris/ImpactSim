@@ -80,7 +80,7 @@ struct Vertex {
 };
 
 // Materials, as the shaders number them.
-enum Material : int { paint, metal, glass, rubber, plastic, ground, concrete, honeycomb, skin, joint, belt, fabric, steel, lamp };
+enum Material : int { paint, metal, glass, rubber, plastic, ground, concrete, honeycomb, skin, joint, belt, fabric, steel, lamp, crazed, shard };
 
 struct SceneUniforms {
     float viewProjection[16];
@@ -247,6 +247,7 @@ struct Renderer::State {
     std::vector<std::uint32_t> vertexNode, vertexPart;
     std::vector<std::uint32_t> triangleVertices;
     std::vector<std::uint32_t> edgeVertices, linkVertices;
+    std::vector<std::array<std::uint32_t, 2>> edgeTriangles;  ///< the triangles on each edge
     std::vector<Vec3f> sphere;
     std::vector<std::uint32_t> sphereIndices;
 
@@ -927,6 +928,7 @@ struct Renderer::State {
         vertexPart.clear();
         triangleVertices.clear();
         edgeVertices.clear();
+        edgeTriangles.clear();
         linkVertices.clear();
         // A node shared by two parts is two vertices: each part has its colour and its normals.
         std::unordered_map<std::uint64_t, std::uint32_t> known;
@@ -938,16 +940,21 @@ struct Renderer::State {
             }
             return it->second;
         };
-        std::unordered_set<std::uint64_t> edges;
-        for (const Triangle& triangle : mesh.triangles) {
+        std::unordered_map<std::uint64_t, std::uint32_t> edges;
+        for (std::uint32_t t = 0; t < mesh.triangles.size(); ++t) {
+            const Triangle& triangle = mesh.triangles[t];
             std::array<std::uint32_t, 3> v{};
             for (std::size_t i = 0; i < 3; ++i)
                 triangleVertices.push_back(v[i] = vertexOf(triangle.nodes[i], triangle.part));
             for (std::size_t i = 0; i < 3; ++i) {
                 const std::uint32_t a = std::min(v[i], v[(i + 1) % 3]), b = std::max(v[i], v[(i + 1) % 3]);
-                if (edges.insert(std::uint64_t{a} << 32 | b).second) {
+                const auto [it, added] = edges.try_emplace(std::uint64_t{a} << 32 | b, static_cast<std::uint32_t>(edgeTriangles.size()));
+                if (added) {
                     edgeVertices.push_back(a);
                     edgeVertices.push_back(b);
+                    edgeTriangles.push_back({t, t});
+                } else {
+                    edgeTriangles[it->second][1] = t;
                 }
             }
         }
@@ -1028,9 +1035,42 @@ struct Renderer::State {
                 continue;
             const bool isGlass = mesh.parts[mesh.triangles[triangle].part].surface == Surface::glass;
             std::vector<std::uint32_t>& target = mode == RenderMode::xray || (seeThrough && isGlass) ? transparent : indices;
+            if (seeThrough && isGlass && triangle < what.triangleCrack.size() && what.triangleCrack[triangle] <= static_cast<float>(frame.time)) {
+                // Cracked laminated glass stays in its frame, crazed: its own vertices carry that look.
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const Vertex& shared = vertices[vehicleFirst + triangleVertices[t + i]];
+                    const std::array<std::uint8_t, 4> colour{shared.colour[0], shared.colour[1], shared.colour[2], shared.colour[3]};
+                    target.push_back(vertex({shared.position[0], shared.position[1], shared.position[2]}, {shared.normal[0], shared.normal[1], shared.normal[2]},
+                                            {shared.reference[0], shared.reference[1], shared.reference[2]}, colour, crazed));
+                }
+                continue;
+            }
             for (std::size_t i = 0; i < 3; ++i)
                 target.push_back(vehicleFirst + triangleVertices[t + i]);
         }
+        // The shards of the panes that shattered, each a small triangle that tumbles as it falls.
+        if (mode != RenderMode::wireframe && mode != RenderMode::xray)
+            for (const Shard& piece : what.shards) {
+                if (piece.time > static_cast<float>(frame.time))
+                    continue;
+                const Vec3f centre = piece.at(frame.time);
+                const auto turn = [&](std::uint32_t salt) {
+                    const std::uint32_t h = (piece.seed + salt) * 2654435761u;
+                    return static_cast<float>(h >> 8) / 16777216.0f;
+                };
+                // It stops turning once it lies on the ground.
+                const float flight = centre.z > 0.0045f ? static_cast<float>(frame.time) - piece.time : 0.0f;
+                const float angle = 6.2832f * turn(1) + flight * (8.0f + 30.0f * turn(2));
+                const Vec3f axis = centre.z > 0.0045f ? normalized(Vec3f{turn(3) - 0.5f, turn(4) - 0.5f, turn(5) - 0.5f}, Vec3f{0, 0, 1}) : Vec3f{0, 0, 1};
+                const Vec3f u = normalized(cross(axis, std::abs(axis.z) < 0.9f ? Vec3f{0, 0, 1} : Vec3f{1, 0, 0})), w = cross(axis, u);
+                const float c = std::cos(angle), sn = std::sin(angle), r = 0.6f * piece.size;
+                const Vec3f a = centre + (u * c + w * sn) * r, b = centre + (u * (c * -0.5f - sn * 0.866f) + w * (sn * -0.5f + c * 0.866f)) * r,
+                            d = centre + (u * (c * -0.5f + sn * 0.866f) + w * (sn * -0.5f - c * 0.866f)) * (r * (0.6f + 0.8f * turn(6)));
+                const std::array<std::uint8_t, 4> colour{150, 205, 200, 255};
+                indices.push_back(vertex(a, axis, a, colour, shard));
+                indices.push_back(vertex(b, axis, b, colour, shard));
+                indices.push_back(vertex(d, axis, d, colour, shard));
+            }
 
         const auto vehicleOpaque = static_cast<std::uint32_t>(indices.size()) - opaqueFirst;
 
@@ -1151,8 +1191,15 @@ struct Renderer::State {
         // Lines: the mesh, and the links in the wireframe view.
         if (mode != RenderMode::realistic && (options.edges || mode == RenderMode::wireframe || mode == RenderMode::hiddenLine)) {
             const auto first = static_cast<std::uint32_t>(indices.size());
-            for (const std::uint32_t v : edgeVertices)
-                indices.push_back(vehicleFirst + v);
+            // An edge leaves with the last of its triangles.
+            const auto gone = [&](std::uint32_t triangle) {
+                return triangle < what.triangleFailure.size() && what.triangleFailure[triangle] <= static_cast<float>(frame.time);
+            };
+            for (std::size_t e = 0; e < edgeTriangles.size(); ++e)
+                if (!gone(edgeTriangles[e][0]) || !gone(edgeTriangles[e][1])) {
+                    indices.push_back(vehicleFirst + edgeVertices[2 * e]);
+                    indices.push_back(vehicleFirst + edgeVertices[2 * e + 1]);
+                }
             DrawConstants constants{{1, 1, 1, 1}, {0.0006f, 0, 0, 0}};
             if (mode == RenderMode::hiddenLine)
                 constants = {{0.10f, 0.12f, 0.16f, -1.0f}, {0.0006f, 0, 0, 0}};
@@ -1160,7 +1207,7 @@ struct Renderer::State {
                 constants = {{0.75f, 0.88f, 1.0f, -0.16f}, {0.0006f, 0, 0, 0}};
             else if (mode != RenderMode::wireframe)
                 constants = {{0, 0, 0, -0.32f}, {0.0006f, 0, 0, 0}};
-            batches.push_back({Pass::lines, first, static_cast<std::uint32_t>(edgeVertices.size()), constants});
+            batches.push_back({Pass::lines, first, static_cast<std::uint32_t>(indices.size()) - first, constants});
             if (mode == RenderMode::wireframe || mode == RenderMode::xray) {
                 const auto linkFirst = static_cast<std::uint32_t>(indices.size());
                 for (const std::uint32_t v : linkVertices)

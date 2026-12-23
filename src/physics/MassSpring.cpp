@@ -76,6 +76,11 @@ public:
         }
     }
 
+    void release(std::span<const std::uint32_t> triangles) override {
+        StructuralSolver::release(triangles);
+        releaseBars(bars, failure);
+    }
+
     void nodalFields(std::span<float> plasticStrain, std::span<float> stress) const override {
         std::ranges::fill(plasticStrain, 0.0f);
         std::ranges::fill(stress, 0.0f);

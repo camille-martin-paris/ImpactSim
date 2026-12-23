@@ -102,6 +102,31 @@ int main() {
         }
     });
 
+    suite.test("broken glass shows: crazed where it cracked, in shards where it shattered", [&] {
+        Scenario side = scenarioPreset(ScenarioKind::sidePole);
+        side.solver = SolverKind::massSpring;
+        side.meshSize = 0.15;
+        side.duration = 0.08;
+        Simulation pole(side);
+        while (pole.advance(10.0)) {
+        }
+        const Glazing& glazing = pole.glazing();
+        suite.check(!glazing.shards.empty(), std::format("the impact left shards ({})", glazing.shards.size()));
+        RenderOptions options;
+        options.width = 320;
+        options.height = 200;
+        options.camera.yaw = 0.35;
+        options.camera.distance = 6;
+        options.camera.target = {0, 0, 0.8};
+        for (const RenderMode mode : {RenderMode::realistic, RenderMode::shaded, RenderMode::hiddenLine}) {
+            options.mode = mode;
+            const RenderScene bare{&pole.scene(), &pole.frames().back(), pole.triangleFailure(), {}};
+            const RenderScene broken{&pole.scene(), &pole.frames().back(), pole.triangleFailure(), {}, glazing.cracked, glazing.shards};
+            const Image without = renderer->draw(bare, options), with = renderer->draw(broken, options);
+            suite.check(!with.empty() && with.pixels != without.pixels, std::format("{}: the broken glass changes the picture", name(mode)));
+        }
+    });
+
     suite.test("the image follows the camera and the size", [&] {
         RenderOptions options;
         options.mode = RenderMode::shaded;

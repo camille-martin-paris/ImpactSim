@@ -60,6 +60,26 @@ float target(vec3 p, float size) {
     return mod(q.x + q.y + q.z, 2.0);
 }
 
+// The cracks of a crazed pane: 1 on the walls between cells scattered in the glass, 0 inside them.
+float cracks(vec3 p, float size) {
+    p /= size;
+    vec3 cell = floor(p), f = fract(p);
+    float nearest = 8.0, second = 8.0;
+    for (int x = -1; x <= 1; ++x)
+        for (int y = -1; y <= 1; ++y)
+            for (int z = -1; z <= 1; ++z) {
+                vec3 o = vec3(x, y, z), c = cell + o;
+                vec3 h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+                float d = length(o + h - f);
+                if (d < nearest) {
+                    second = nearest;
+                    nearest = d;
+                } else if (d < second)
+                    second = d;
+            }
+    return 1.0 - smoothstep(0.0, 0.07, second - nearest);
+}
+
 void main() {
     int mode = int(scene.parameters.x + 0.5);
     vec3 view = normalize(scene.camera.xyz - worldPosition);
@@ -89,11 +109,18 @@ void main() {
         vec3 base = baseColour.rgb;
         if (surface == skin)
             base = mix(base, vec3(0.08), 0.85 * target(texturePosition, 0.05) * step(0.5, baseColour.a));
+        float crack = surface == crazed ? cracks(texturePosition, 0.045) : 0.0;
+        if (surface == crazed)
+            base = mix(base, vec3(1.0), 0.30 + 0.65 * crack);
+        else if (surface == shard)
+            base = vec3(0.72, 0.90, 0.88);
         float diffuse = 0.42 + 0.38 * max(dot(facet, sun), 0.0) + 0.20 * dot(facet, view);
         float highlight = pow(max(dot(facet, normalize(sun + view)), 0.0), 40.0) * 0.25;
         colour = base * diffuse + highlight;
         if (surface == glass)
             opacity *= 0.35;
+        else if (surface == crazed)
+            opacity *= mix(0.60, 0.97, crack);
     } else if (mode == modeFringe) {
         vec3 base = vehicle ? colourScale(fringe) : vec3(0.62, 0.64, 0.68);
         if (surface == skin || surface == joint)
@@ -108,6 +135,7 @@ void main() {
         // Realistic: sunlight with shadows, the sky as ambient light and in reflections, textures on every material.
         vec3 albedo = pow(baseColour.rgb, vec3(2.2));
         float roughness = 0.5, metallic = 0.0, coat = 0.0;
+        float crazing = 0.0;
         vec3 grain = triplanar(0.0, texturePosition, normal, 0.35);
         if (surface == paint) {
             albedo *= 0.92 + 0.16 * grain.g;
@@ -119,6 +147,14 @@ void main() {
         } else if (surface == glass) {
             albedo = vec3(0.02, 0.03, 0.035);
             roughness = 0.05; coat = 1.0;
+        } else if (surface == crazed) {
+            // Laminated glass that has cracked: white lines on a pane gone milky.
+            crazing = cracks(texturePosition, 0.045);
+            albedo = mix(vec3(0.20, 0.27, 0.28), vec3(0.85), crazing);
+            roughness = mix(0.25, 0.7, crazing); coat = 0.6;
+        } else if (surface == shard) {
+            albedo = vec3(0.45, 0.68, 0.66);
+            roughness = 0.12; coat = 1.0;
         } else if (surface == rubber) {
             albedo = vec3(0.018) * (0.5 + triplanar(1.0, texturePosition, normal, 0.22).r);
             roughness = 0.9;
@@ -168,6 +204,8 @@ void main() {
             colour = pow(baseColour.rgb, vec3(2.2)) * 1.6;
         if (surface == glass)
             opacity *= mix(0.30, 0.9, fresnel);
+        else if (surface == crazed)
+            opacity *= mix(0.62, 0.97, max(crazing, fresnel));
         // Distance haze, exposure and the display curve.
         float distance = length(scene.camera.xyz - worldPosition);
         colour = mix(colour, sky(vec3(-view.xy, 0.0)) * 1.6, 1.0 - exp(-max(distance - 12.0, 0.0) * 0.006));
