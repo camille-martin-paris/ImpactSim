@@ -133,6 +133,7 @@ struct Seat {
     double toePanX = 0;      ///< plane the feet rest against
     double floorZ = 0;
     double side = 1;         ///< +1 on the left of the vehicle, -1 on the right
+    int row = 0;             ///< 0 in front, 1 behind: there the knee bolster and the toe pan are the back of the seat in front
 };
 
 enum class PaneKind : std::uint8_t { windscreen, rearWindow, frontLeft, frontRight, rearLeft, rearRight };
@@ -153,7 +154,7 @@ struct Pane {
 struct Vehicle {
     VehicleSpec spec;
     Mesh mesh;
-    std::vector<Seat> seats;             ///< driver first (left-hand drive), then front passenger
+    std::vector<Seat> seats;             ///< driver (left-hand drive), front passenger, rear left, rear right
     std::vector<Pane> panes;
     std::array<Vec3, 4> wheelCentres{};  ///< front left, front right, rear left, rear right
     double cowlX = 0;                    ///< base of the windscreen
@@ -219,11 +220,17 @@ enum class ScenarioKind : int {
 };
 inline constexpr int scenarioKindCount = 7;
 
+/// The dummies: the Hybrid III 50th percentile male, and the Hybrid III children of six and of three years. The child of
+/// six sits on a booster cushion under the belt of the vehicle; the child of three in a forward-facing seat with a harness.
+enum class DummyKind : int { adult = 0, child6 = 1, child3 = 2 };
+inline constexpr int dummyKindCount = 3;
+
 struct OccupantSetup {
     bool present = true;
-    bool belted = true;
-    bool airbag = true;      ///< the frontal airbag
+    bool belted = true;      ///< the belt, or the harness of a child seat
+    bool airbag = true;      ///< the frontal airbag; there is none behind
     bool sideAirbag = true;  ///< the side airbag
+    DummyKind dummy = DummyKind::adult;
 };
 
 struct Scenario {
@@ -238,7 +245,15 @@ struct Scenario {
     double opponentSpeed = kilometresPerHour(50);  ///< m/s, towards the first vehicle
     OccupantSetup driver{};
     OccupantSetup passenger{.present = false};
+    OccupantSetup rearLeft{.present = false}, rearRight{.present = false};
 };
+
+/// Who sits where, in the order of the seats of a vehicle. The driver is an adult.
+struct Seating {
+    std::string_view seat;
+    OccupantSetup setup;
+};
+[[nodiscard]] std::array<Seating, 4> seating(const Scenario& scenario);
 
 /// The standard conditions of a test configuration: speed, overlap and duration.
 Scenario scenarioPreset(ScenarioKind kind);
@@ -281,5 +296,6 @@ std::string_view name(ScenarioKind kind);
 std::string_view name(SolverKind kind);
 std::string_view name(ObstacleKind kind);
 std::string_view name(PaneKind kind);
+std::string_view name(DummyKind kind);
 
 }  // namespace impactsim

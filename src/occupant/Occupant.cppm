@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Crash test dummies: an articulated model of the Hybrid III 50th percentile male, its restraints and the injury criteria
-// read from it.
+// Crash test dummies: an articulated model of the Hybrid III 50th percentile male and of the Hybrid III children of six and
+// of three years, their restraints and the injury criteria read from them.
 //
 // A dummy is fifteen rigid bodies joined at the neck, spine, shoulders, elbows, hips, knees and ankles. It rides in the
 // passenger cell computed by the structural solver: the seat, the floor, the belt anchors, the steering wheel and the door
@@ -28,7 +28,9 @@ struct BodyShape {
     Vec3 halfExtent;
     double mass = 0;
 };
-[[nodiscard]] std::span<const BodyShape, bodyCount> dummyShapes();
+/// The bodies of a dummy. Those of a child are those of the adult scaled: the trunk by the sitting height, the limbs by
+/// their length, the head by its size, and the masses to those of the dummy.
+[[nodiscard]] std::span<const BodyShape, bodyCount> dummyShapes(DummyKind kind = DummyKind::adult);
 
 /// One instant of a dummy and of its restraints, for display.
 struct OccupantFrame {
@@ -37,6 +39,10 @@ struct OccupantFrame {
     std::array<Vec3f, 4> lapBelt{};       ///< outboard anchor, the two sides of the pelvis, buckle
     Vec3f airbagCentre{};
     float airbagRadius = 0;               ///< 0 while folded
+    DummyKind dummy = DummyKind::adult;
+    std::array<Vec3f, 5> harness{};       ///< the second shoulder strap of the harness of a child seat
+    std::array<Pose, 2> device;           ///< the cushion and the back of a booster or of a child seat
+    std::array<Vec3f, 2> deviceHalf{};    ///< their half sizes; zero without one
 };
 
 /// Time histories, one sample every `period` seconds, unfiltered.
@@ -81,6 +87,18 @@ struct InjuryLimits {
     static constexpr double hic15 = 700, chestClip = 60, chestDeflection = 0.063, femur = 10000, neckInjury = 1.0;
 };
 
+/// The limits of FMVSS 208 for a dummy, and the intercepts of its neck criterion.
+struct DummyLimits {
+    double hic15 = 700;
+    double chestClip = 60;           ///< g
+    double chestDeflection = 0.063;  ///< m
+    double femur = 10000;            ///< N; 0 where the standard sets none
+    double neckInjury = 1.0;
+    double neckTension = 6806, neckCompression = 6160;  ///< N
+    double neckFlexion = 310, neckExtension = 135;      ///< N m
+};
+[[nodiscard]] DummyLimits injuryLimits(DummyKind kind);
+
 /// A dummy hit a pane hard enough to break it.
 struct GlassStrike {
     std::size_t pane = 0;  ///< among the panes of the vehicle
@@ -91,7 +109,7 @@ struct GlassStrike {
 
 class Occupant {
 public:
-    /// The dummy of seat `seat` (0 the driver, 1 the front passenger) of the vehicle of `scene`.
+    /// The dummy of seat `seat` (0 the driver, 1 the front passenger, 2 and 3 the rear bench) of the vehicle of `scene`.
     Occupant(const Scene& scene, std::size_t seat, const OccupantSetup& setup);
     ~Occupant();
     Occupant(Occupant&&) noexcept;
@@ -107,6 +125,7 @@ public:
     [[nodiscard]] const InjuryChannels& channels() const;
     [[nodiscard]] Injuries injuries() const;
     [[nodiscard]] const OccupantSetup& setup() const;
+    [[nodiscard]] DummyLimits limits() const;
     /// When the pretensioner and the airbag fired, s; negative if they did not.
     [[nodiscard]] double fireTime() const;
 
@@ -116,7 +135,8 @@ private:
 };
 
 /// Probability of an AIS 3+ chest injury for a chest deflection in metres, of an AIS 3+ neck injury for a Nij, and of an
-/// AIS 2+ femur injury for an axial force in newtons (risk curves of the NHTSA for the 50th percentile male).
+/// AIS 2+ femur injury for an axial force in newtons (risk curves of the NHTSA for the 50th percentile male). For a child,
+/// the criteria are first brought to the scale of the adult by the ratio of the limits.
 [[nodiscard]] double chestInjuryRisk(double deflection);
 [[nodiscard]] double neckInjuryRisk(double nij);
 [[nodiscard]] double femurInjuryRisk(double force);

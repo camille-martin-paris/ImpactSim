@@ -123,6 +123,21 @@ std::string_view name(ObstacleKind kind) {
     return "rigidWall";
 }
 
+std::string_view name(DummyKind kind) {
+    switch (kind) {
+    case DummyKind::adult: return "adult";
+    case DummyKind::child6: return "child6";
+    case DummyKind::child3: return "child3";
+    }
+    return "adult";
+}
+
+std::array<Seating, 4> seating(const Scenario& scenario) {
+    OccupantSetup driver = scenario.driver;
+    driver.dummy = DummyKind::adult;
+    return {{{"driver", driver}, {"passenger", scenario.passenger}, {"rearLeft", scenario.rearLeft}, {"rearRight", scenario.rearRight}}};
+}
+
 std::string_view name(PaneKind kind) {
     switch (kind) {
     case PaneKind::windscreen: return "windscreen";

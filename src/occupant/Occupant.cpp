@@ -50,7 +50,40 @@ constexpr Joint limb(BodyPart parent, BodyPart child, Vec3 parentAnchor, Vec3 ch
     return {parent, child, parentAnchor, childAnchor, stiffness, damping, range * -1.0, range, stop};
 }
 
-std::array<Joint, 14> makeJoints() {
+/// How a dummy compares with the adult: its trunk, its limbs, its head, and its mass.
+struct Build {
+    double trunk = 1, limb = 1, head = 1;
+    double mass = 77.7, headMass = 4.54;
+    double lift = 0;     ///< of the cushion it sits on, m: a booster, a child seat
+    double forward = 0;  ///< of the back it leans on, m: the shell of a child seat
+};
+constexpr Build buildOf(DummyKind kind) {
+    switch (kind) {
+    case DummyKind::adult: break;
+    // Hybrid III six-year-old: 23.4 kg, 635 mm sitting; on a booster cushion.
+    case DummyKind::child6: return {0.72, 0.62, 0.92, 23.4, 3.47, 0.10, 0.0};
+    // Hybrid III three-year-old: 16.2 kg, 546 mm sitting; in a seat with a shell.
+    case DummyKind::child3: return {0.62, 0.50, 0.88, 16.2, 2.72, 0.10, 0.07};
+    }
+    return {};
+}
+constexpr double factorOf(const Build& build, std::size_t body) {
+    return body == index(BodyPart::head) ? build.head : body <= index(BodyPart::neck) ? build.trunk : build.limb;
+}
+constexpr std::array<BodyShape, bodyCount> shapesOf(DummyKind kind) {
+    const Build build = buildOf(kind);
+    std::array<BodyShape, bodyCount> result = shapes;
+    for (std::size_t i = 0; i < bodyCount; ++i) {
+        const double factor = factorOf(build, i);
+        result[i].halfExtent = shapes[i].halfExtent * factor;
+        result[i].mass = i == index(BodyPart::head) ? build.headMass : shapes[i].mass * (build.mass - build.headMass) / (77.7 - 4.54);
+    }
+    return result;
+}
+constexpr std::array<std::array<BodyShape, bodyCount>, dummyKindCount> everyShape{shapesOf(DummyKind::adult), shapesOf(DummyKind::child6),
+                                                                                    shapesOf(DummyKind::child3)};
+
+std::array<Joint, 14> makeJoints(DummyKind kind = DummyKind::adult) {
     using enum BodyPart;
     std::array<Joint, 14> joints{{
         limb(pelvis, lowerTorso, {0, 0, 0.08}, {0, 0, -0.09}, {400, 250, 300}, 15, {0.5, 0.6, 0.5}, 2500),
@@ -68,6 +101,16 @@ std::array<Joint, 14> makeJoints() {
         {thighRight, shankRight, {0, 0, -0.215}, {0, 0, 0.21}, {500, 2, 500}, 2, {-0.1, -0.95, -0.1}, {0.1, 1.3, 0.1}, 800},
         limb(shankRight, footRight, {0, 0, -0.21}, {-0.06, 0, 0.035}, {60, 20, 60}, 1, {0.6, 0.6, 0.6}, 300),
     }};
+    // A smaller dummy has its joints where its bodies end, and their stiffness follows its weight and its size.
+    const Build build = buildOf(kind);
+    const double moment = build.mass / 77.7 * build.trunk;
+    for (Joint& joint : joints) {
+        joint.parentAnchor = joint.parentAnchor * factorOf(build, index(joint.parent));
+        joint.childAnchor = joint.childAnchor * factorOf(build, index(joint.child));
+        joint.stiffness = joint.stiffness * moment;
+        joint.damping *= moment;
+        joint.stop *= moment;
+    }
     return joints;
 }
 constexpr std::size_t upperNeckJoint = 3, kneeLeftJoint = 9, kneeRightJoint = 12;
@@ -156,8 +199,17 @@ std::vector<std::uint32_t> nearestNodes(const Mesh& mesh, const Vec3& target, st
 
 }  // namespace
 
-std::span<const BodyShape, bodyCount> dummyShapes() {
-    return shapes;
+std::span<const BodyShape, bodyCount> dummyShapes(DummyKind kind) {
+    return everyShape[static_cast<std::size_t>(std::clamp(static_cast<int>(kind), 0, dummyKindCount - 1))];
+}
+
+DummyLimits injuryLimits(DummyKind kind) {
+    switch (kind) {
+    case DummyKind::adult: break;
+    case DummyKind::child6: return {700, 60, 0.040, 0, 1.0, 2800, 2800, 93, 37};
+    case DummyKind::child3: return {570, 55, 0.034, 0, 1.0, 2120, 2120, 68, 27};
+    }
+    return {};
 }
 
 double chestInjuryRisk(double deflection) {
@@ -175,7 +227,26 @@ struct Occupant::State {
     OccupantSetup setup;
     Seat seat;
     std::array<Body, bodyCount> bodies;
+    DummyKind dummy = DummyKind::adult;
+    Build build;
+    std::array<BodyShape, bodyCount> sized = shapes;
+    std::array<double, bodyCount> size{};  ///< of each body, relative to that of the adult
     std::array<Joint, 14> joints = makeJoints();
+    std::optional<Belt> harness;   ///< the second shoulder strap of a child seat
+    Vec3 seatPoint;                ///< the hip point of the seat; `hPoint` is that of the dummy
+    std::array<Pose, 2> device;    ///< the booster or the child seat, in the frame of the cell: its cushion, its back
+    std::array<Vec3, 2> deviceHalf{};
+    double frontTop = 0;           ///< height up to which something stands in front of the torso: dashboard, back of a seat
+    double cushionReach = 0.40;    ///< how far the cushion goes in front of the hip point, m
+    // A smaller body is softer, gives way under less, and needs less to be slowed.
+    double softStiffness = 1, softPlateau = 1, softDamping = 1;
+    /// What the chest gives under a belt and under a spread load, m/N. The chest of a child dummy is softer, but in sled
+    /// tests of the six-year-old on a booster it gives about as much per kilonewton of belt as that of the adult.
+    static constexpr double ribsBelt = 0.007e-3, ribsSpread = 0.003e-3;
+
+    /// A radius or a point given for the adult, at the scale of this dummy.
+    [[nodiscard]] double r(BodyPart part, double adult) const { return adult * size[index(part)]; }
+    [[nodiscard]] Vec3 at(BodyPart part, const Vec3& adult) const { return adult * size[index(part)]; }
     std::array<Quat, 14> restRotation;
     std::array<double, 14> jointDamping{};
     std::vector<OccupantFrame> frames;
@@ -222,11 +293,29 @@ struct Occupant::State {
         const Quat yaw = Quat::fromAxisAngle({0, 0, 1}, scene.vehicleYaw);
         forward = yaw.rotate({1, 0, 0});
         left = yaw.rotate({0, 1, 0});
-        hPoint = scene.toWorld(seat.hPoint);
+        const Vec3 up{0, 0, 1};
+        dummy = setup.dummy;
+        build = buildOf(dummy);
+        sized = everyShape[static_cast<std::size_t>(dummy)];
+        joints = makeJoints(dummy);
+        for (std::size_t i = 0; i < bodyCount; ++i)
+            size[i] = factorOf(build, i);
+        softStiffness = build.trunk;
+        softPlateau = build.trunk * build.trunk;
+        softDamping = std::sqrt(build.mass / 77.7 * build.trunk);
+        cushionReach = dummy == DummyKind::adult ? 0.40 : 0.30;
+        // A child sits on a cushion that lifts it, and its smaller pelvis rests lower and further back than an adult's.
+        seatPoint = scene.toWorld(seat.hPoint);
+        // Its back is against the seat of the vehicle, or against the shell of its own seat.
+        const double raised = build.lift - 0.125 * (1 - build.trunk);
+        hPoint = seatPoint + up * raised +
+                 forward * ((build.forward - raised * std::sin(seat.backAngle)) / std::cos(seat.backAngle) - 0.125 * (1 - build.trunk));
         const bool driver = seatIndex == 0;
-        const double seatHeight = seat.hPoint.z - seat.floorZ;
+        const double seatHeight = seat.hPoint.z - seat.floorZ + hPoint.z - seatPoint.z;
         const double rise = degrees(8);
-        const double drop = std::asin(std::clamp((seatHeight - 0.09 + 0.43 * std::sin(rise)) / 0.42, 0.2, 0.98));
+        // The legs of a child do not reach the floor: they hang.
+        const double drop = std::asin(std::clamp((seatHeight - 0.09 * build.limb + 0.43 * build.limb * std::sin(rise)) / (0.42 * build.limb), 0.2,
+                                                 dummy == DummyKind::adult ? 0.98 : 1.0));
         std::array<double, bodyCount> pitch{};
         pitch[index(pelvis)] = pitch[index(lowerTorso)] = pitch[index(upperTorso)] = -seat.backAngle;
         pitch[index(neck)] = -0.5 * seat.backAngle;
@@ -239,8 +328,8 @@ struct Occupant::State {
         for (std::size_t i = 0; i < bodyCount; ++i) {
             Body& b = bodies[i];
             b.q = yaw * Quat::fromAxisAngle({0, 1, 0}, pitch[i]);
-            b.mass = shapes[i].mass;
-            const Vec3 h = shapes[i].halfExtent;
+            b.mass = sized[i].mass;
+            const Vec3 h = sized[i].halfExtent;
             b.inertia = Vec3{h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y} * (b.mass / 5);
             b.v = scene.velocity;
         }
@@ -258,11 +347,23 @@ struct Occupant::State {
         headVelocityBefore = chestVelocityBefore = scene.velocity;
 
         const auto local = [&](const Vec3& p) { return scene.toWorld(p); };
-        const Vec3 up{0, 0, 1};
-        // The cushion rises towards the front; the pelvis rests in it by a centimetre.
+        // The cushion rises towards the front; the pelvis rests in it by a centimetre, less under the weight of a child.
         const double tilt = degrees(12);
-        cushion = {hPoint - up * 0.115, forward * -std::sin(tilt) + up * std::cos(tilt)};
-        seatBack = {hPoint - forward * 0.135, forward * std::cos(seat.backAngle) + up * std::sin(seat.backAngle)};
+        const double sink = 0.01 * build.mass / 77.7 / softStiffness;
+        cushion = {hPoint - up * (r(pelvis, 0.125) - sink), forward * -std::sin(tilt) + up * std::cos(tilt)};
+        seatBack = {hPoint - forward * (r(pelvis, 0.125) + 0.01), forward * std::cos(seat.backAngle) + up * std::sin(seat.backAngle)};
+        // What lies between the child and the seat of the vehicle: a booster cushion, and for the youngest a shell behind.
+        const Quat flat = yaw * Quat::fromAxisAngle({0, 1, 0}, -tilt), leaning = yaw * Quat::fromAxisAngle({0, 1, 0}, -seat.backAngle);
+        const double thick = dot(cushion.point - (seatPoint - up * 0.115), cushion.normal);
+        if (thick > 0.01) {
+            deviceHalf[0] = {0.19, 0.18, thick / 2};
+            device[0] = {cushion.point + flat.rotate({0.07, 0, -thick / 2}), flat};
+        }
+        const double behind = dot(seatBack.point - (seatPoint - forward * 0.135), seatBack.normal);
+        if (build.forward > 0) {
+            deviceHalf[1] = {behind / 2, 0.19, 0.30};
+            device[1] = {seatBack.point + leaning.rotate({-behind / 2, 0, 0.20}), leaning};
+        }
         floor = {local({seat.hPoint.x, seat.hPoint.y, seat.floorZ}), up};
         toePan = {local({seat.toePanX, seat.hPoint.y, seat.floorZ}), normalized(forward * -0.94 + up * 0.34)};
         bolster = {local({seat.kneeBolsterX, seat.hPoint.y, seat.hPoint.z}), forward * -1.0};
@@ -290,6 +391,8 @@ struct Occupant::State {
         windscreen = {local({scene.vehicle.cowlX, seat.hPoint.y, spec.hoodHeight}), normalized(forward * -glassRise - up * spec.windscreenRun)};
 
         roof = {local({seat.hPoint.x, seat.hPoint.y, spec.height - 0.05}), up * -1.0};
+        // In front of a rear seat stands the back of a front seat, up to its head restraint.
+        frontTop = seat.row == 0 ? windscreen.point.z + 0.08 : seatPoint.z + 0.72;
         // The openings beside and in front of the seat.
         const auto opening = [&](PaneKind kind) {
             Opening result;
@@ -307,18 +410,36 @@ struct Occupant::State {
             }
             return result;
         };
-        sideWindow = opening(seat.side > 0 ? PaneKind::frontLeft : PaneKind::frontRight);
+        sideWindow = opening(seat.row == 0 ? (seat.side > 0 ? PaneKind::frontLeft : PaneKind::frontRight)
+                                           : (seat.side > 0 ? PaneKind::rearLeft : PaneKind::rearRight));
         frontWindow = opening(PaneKind::windscreen);
         if (!scene.opponent)
             obstacle = scene.obstacle;
 
-        shoulderBelt = {dRing, buckle, {{upperTorso, {0.06, seat.side * 0.15, 0.13}}, {upperTorso, {0.125, 0, 0.0}}, {pelvis, {0.11, -seat.side * 0.15, 0.02}}}};
-        lapBelt = {lapAnchor, buckle, {{pelvis, {0.12, seat.side * 0.14, 0.03}}, {pelvis, {0.12, -seat.side * 0.14, 0.03}}}};
         const Motion rest{{}, {}, {}, Quat{1, 0, 0, 0}};
-        for (Belt* belt : {&shoulderBelt, &lapBelt}) {
-            belt->before = pathLength(*belt, rest);
-            belt->length = belt->before + 0.02;
+        if (dummy == DummyKind::child3) {
+            // The harness of a child seat: a strap over each shoulder down to the buckle between the legs, and one across
+            // the hips, all held by the shell, which is fixed to the vehicle.
+            const Vec3 crotch = body(pelvis).point(at(pelvis, {0.13, 0, -0.10}));
+            const auto strap = [&](double side) {
+                const Vec3 shoulder = body(upperTorso).point(at(upperTorso, {0.0, side * 0.09, 0.15}));
+                return Belt{shoulder - forward * (r(upperTorso, 0.115) + 0.03), crotch,
+                            {{upperTorso, at(upperTorso, {0.07, side * 0.09, 0.14})}, {upperTorso, at(upperTorso, {0.125, side * 0.06, 0.0})}, {pelvis, at(pelvis, {0.125, side * 0.03, 0.0})}}};
+            };
+            shoulderBelt = strap(1);
+            harness = strap(-1);
+            const Vec3 hip = hPoint - up * r(pelvis, 0.07) - forward * r(pelvis, 0.03);
+            lapBelt = {hip + left * r(pelvis, 0.19), hip - left * r(pelvis, 0.19), {{pelvis, at(pelvis, {0.12, 0.14, 0.03})}, {pelvis, at(pelvis, {0.12, -0.14, 0.03})}}};
+        } else {
+            // The belt of the vehicle, which a booster cushion brings onto the shoulder and the hips of a child.
+            shoulderBelt = {dRing, buckle, {{upperTorso, at(upperTorso, {0.06, seat.side * 0.15, 0.13})}, {upperTorso, at(upperTorso, {0.125, 0, 0.0})}, {pelvis, at(pelvis, {0.11, -seat.side * 0.15, 0.02})}}};
+            lapBelt = {lapAnchor, buckle, {{pelvis, at(pelvis, {0.12, seat.side * 0.14, 0.03})}, {pelvis, at(pelvis, {0.12, -seat.side * 0.14, 0.03})}}};
         }
+        for (Belt* belt : {&shoulderBelt, &lapBelt, harness ? &*harness : nullptr})
+            if (belt) {
+                belt->before = pathLength(*belt, rest);
+                belt->length = belt->before + (harness ? 0.01 : 0.02);
+            }
     }
 
     [[nodiscard]] std::vector<Vec3> path(const Belt& belt, const Motion& motion) const {
@@ -366,12 +487,22 @@ struct Occupant::State {
         OccupantFrame frame;
         for (std::size_t i = 0; i < bodyCount; ++i)
             frame.bodies[i] = {bodies[i].x, bodies[i].q};
+        frame.dummy = dummy;
+        for (std::size_t i = 0; i < device.size(); ++i) {
+            frame.device[i] = {motion.world(device[i].position), motion.rotation * device[i].rotation};
+            frame.deviceHalf[i] = Vec3f(deviceHalf[i]);
+        }
         if (setup.belted) {
             const std::vector<Vec3> shoulder = path(shoulderBelt, motion), lap = path(lapBelt, motion);
             for (std::size_t i = 0; i < frame.shoulderBelt.size(); ++i)
                 frame.shoulderBelt[i] = Vec3f(shoulder[i]);
             for (std::size_t i = 0; i < frame.lapBelt.size(); ++i)
                 frame.lapBelt[i] = Vec3f(lap[i]);
+            if (harness) {
+                const std::vector<Vec3> other = path(*harness, motion);
+                for (std::size_t i = 0; i < frame.harness.size(); ++i)
+                    frame.harness[i] = Vec3f(other[i]);
+            }
         }
         if (setup.airbag && fired >= 0 && time >= fired && bagRadiusNow > 0) {
             frame.airbagRadius = static_cast<float>(bagRadiusNow);
@@ -424,7 +555,8 @@ struct Occupant::State {
         std::array<Touch, 3> touches{};
         std::size_t count = 0;
         double intrusion = 0;
-        for (const auto& [part, local, ballRadius] : {std::tuple{upperTorso, Vec3{0.02, 0, 0}, 0.13}, std::tuple{head, Vec3{}, 0.095}, std::tuple{lowerTorso, Vec3{}, 0.115}}) {
+        for (const auto& [part, local, ballRadius] : {std::tuple{upperTorso, at(upperTorso, {0.02, 0, 0}), r(upperTorso, 0.13)}, std::tuple{head, Vec3{}, r(head, 0.095)},
+                                                      std::tuple{lowerTorso, Vec3{}, r(lowerTorso, 0.115)}}) {
             Body& b = body(part);
             const Vec3 at = b.point(local);
             const auto [volume, area] = lens(radius, ballRadius, length(at - centre));
@@ -465,10 +597,10 @@ struct Occupant::State {
             return;
         const Vec3 relative = motion.rotation.inverseRotate(b.pointVelocity(centre) - motion.velocity(inCell));
         const double closing = -dot(relative, plane.normal);
-        double normal = stiffness * penetration;
-        if (normal > plateau)
-            normal = plateau + 0.15 * (normal - plateau);
-        normal = std::max(0.0, normal + damping * closing);
+        double normal = softStiffness * stiffness * penetration;
+        if (normal > softPlateau * plateau)
+            normal = softPlateau * plateau + 0.15 * (normal - softPlateau * plateau);
+        normal = std::max(0.0, normal + softDamping * damping * closing);
         const Vec3 sliding = relative + plane.normal * closing;
         const Vec3 force = plane.normal * normal - sliding * (friction * normal / std::max(length(sliding), 0.1));
         const Vec3 inWorld = motion.rotation.rotate(force);
@@ -489,10 +621,10 @@ struct Occupant::State {
             return 0;
         const Vec3 normal = d / distance;
         const double closing = -dot(b.pointVelocity(centre) - motion.velocity(other), normal);
-        double force = stiffness * overlap;
-        if (force > plateau)
-            force = plateau + 0.15 * (force - plateau);
-        force = std::max(0.0, force + damping * closing);
+        double force = softStiffness * stiffness * overlap;
+        if (force > softPlateau * plateau)
+            force = softPlateau * plateau + 0.15 * (force - softPlateau * plateau);
+        force = std::max(0.0, force + softDamping * damping * closing);
         b.push(normal * force, centre);
         return force;
     }
@@ -539,6 +671,12 @@ struct Occupant::State {
         shoulderTension = 0;
         if (!setup.belted)
             return;
+        if (harness) {
+            // A harness has neither pretensioner nor load limiter, and spreads its load over two straps.
+            shoulderTension = pull(shoulderBelt, motion, shoulderBelt.length, 1e9, nullptr) + pull(*harness, motion, harness->length, 1e9, nullptr);
+            pull(lapBelt, motion, lapBelt.length, 1e9, nullptr);
+            return;
+        }
         const double pretension = fired >= 0 ? 0.07 * smoothstep(0.0, 0.006, time - fired) : 0.0;
         shoulderTension = pull(shoulderBelt, motion, shoulderBelt.length - pretension + payout, 4500, &payout);
         pull(lapBelt, motion, lapBelt.length - 0.4 * pretension, 14000, nullptr);
@@ -552,28 +690,30 @@ struct Occupant::State {
         // Seat.
         const auto onCushion = [&](BodyPart part, const Vec3& centre, double radius) {
             const double along = dot(motion.initial(body(part).point(centre)) - hPoint, forward);
-            if (along > -0.25 && along < 0.40)
+            if (along > -0.25 && along < cushionReach)
                 planeContact(motion, body(part), centre, radius, cushion, 90e3, none, 2500, 0.6);
         };
-        onCushion(pelvis, {}, 0.125);
-        onCushion(thighLeft, {}, 0.075);
-        onCushion(thighRight, {}, 0.075);
-        planeContact(motion, body(pelvis), {}, 0.125, seatBack, 60e3, none, 1500, 0.4);
-        planeContact(motion, body(lowerTorso), {}, 0.12, seatBack, 60e3, none, 1500, 0.4);
-        planeContact(motion, body(upperTorso), {}, 0.13, seatBack, 60e3, none, 1500, 0.4);
-        planeContact(motion, body(head), {}, 0.095, seatBack, 40e3, none, 300, 0.3);
+        onCushion(pelvis, {}, r(pelvis, 0.125));
+        onCushion(thighLeft, {}, r(thighLeft, 0.075));
+        onCushion(thighRight, {}, r(thighRight, 0.075));
+        planeContact(motion, body(pelvis), {}, r(pelvis, 0.125), seatBack, 60e3, none, 1500, 0.4);
+        planeContact(motion, body(lowerTorso), {}, r(lowerTorso, 0.12), seatBack, 60e3, none, 1500, 0.4);
+        planeContact(motion, body(upperTorso), {}, r(upperTorso, 0.13), seatBack, 60e3, none, 1500, 0.4);
+        planeContact(motion, body(head), {}, r(head, 0.095), seatBack, 40e3, none, 300, 0.3);
         // Floor, toe pan and knee bolster follow the intrusion of the firewall.
         Plane pan = toePan, knees = bolster, dash = dashboard;
         pan.point += forward * toeNow;
         knees.point += forward * (0.6 * toeNow);
         dash.point += forward * (0.5 * toeNow);
         for (const BodyPart foot : {footLeft, footRight})
-            for (const Vec3& centre : {Vec3{-0.09, 0, -0.005}, Vec3{0.10, 0, -0.005}}) {
-                planeContact(motion, body(foot), centre, 0.035, floor, 200e3, none, 1200, 1.0);
-                planeContact(motion, body(foot), centre, 0.035, pan, 200e3, 8000, 1200, 1.0);
+            for (const Vec3& centre : {at(foot, {-0.09, 0, -0.005}), at(foot, {0.10, 0, -0.005})}) {
+                planeContact(motion, body(foot), centre, r(foot, 0.035), floor, 200e3, none, 1200, 1.0);
+                planeContact(motion, body(foot), centre, r(foot, 0.035), pan, 200e3, 8000, 1200, 1.0);
             }
-        planeContact(motion, body(thighLeft), {0, 0, -0.215}, 0.06, knees, 120e3, 4500, 400, 0.3, &kneeContact[0]);
-        planeContact(motion, body(thighRight), {0, 0, -0.215}, 0.06, knees, 120e3, 4500, 400, 0.3, &kneeContact[1]);
+        // Behind, the knees and the chest meet the back of a front seat, softer than a dashboard.
+        const bool rear = seat.row != 0;
+        planeContact(motion, body(thighLeft), at(thighLeft, {0, 0, -0.215}), r(thighLeft, 0.06), knees, rear ? 60e3 : 120e3, rear ? 3000 : 4500, 400, 0.3, &kneeContact[0]);
+        planeContact(motion, body(thighRight), at(thighRight, {0, 0, -0.215}), r(thighRight, 0.06), knees, rear ? 60e3 : 120e3, rear ? 3000 : 4500, 400, 0.3, &kneeContact[1]);
         // What stands in front of the chest and of the head.
         if (seat.hasSteeringWheel) {
             const Vec3 hub = wheel + forward * (0.5 * toeNow);
@@ -581,17 +721,17 @@ struct Occupant::State {
             sphereContact(motion, body(head), {}, 0.095, hub, 0.10, 150e3, 6000, 300);
         } else {
             // The dashboard ends at the base of the windscreen: above it there is only glass.
-            for (const auto& [part, radius] : {std::pair{upperTorso, 0.13}, std::pair{head, 0.095}}) {
+            for (const auto& [part, radius] : {std::pair{upperTorso, r(upperTorso, 0.13)}, std::pair{head, r(head, 0.095)}}) {
                 const double height = motion.initial(body(part).x).z;
-                if (height > hPoint.z + 0.20 && height < windscreen.point.z + 0.08)
-                    planeContact(motion, body(part), {}, radius, dash, 100e3, 5000, 300, 0.3);
+                if (height > seatPoint.z + 0.20 && height < frontTop)
+                    planeContact(motion, body(part), {}, radius, dash, rear ? 60e3 : 100e3, rear ? 3500 : 5000, 300, 0.3);
             }
         }
         bagGauge = 0;
         if (setup.airbag && fired >= 0 && time >= fired)
             applyAirbag(motion);
         // Laminated glass gives under a head, stars, and tears when it has given too much: what comes next goes through.
-        for (const auto& [part, radius] : {std::pair{head, 0.095}, std::pair{upperTorso, 0.13}, std::pair{lowerTorso, 0.115}, std::pair{pelvis, 0.125}}) {
+        for (const auto& [part, radius] : {std::pair{head, r(head, 0.095)}, std::pair{upperTorso, r(upperTorso, 0.13)}, std::pair{lowerTorso, r(lowerTorso, 0.115)}, std::pair{pelvis, r(pelvis, 0.125)}}) {
             const Vec3 centre = body(part).x;
             const Vec3 inCell = motion.initial(centre);
             if (frontWindow.torn <= time && length(inCell - windscreen.normal * dot(inCell - windscreen.point, windscreen.normal) - frontWindow.tornAt) < holeRadius)
@@ -613,7 +753,7 @@ struct Occupant::State {
                 strikes.push_back({frontWindow.pane, time, touch, true});
             }
         }
-        planeContact(motion, body(head), {}, 0.095, roof, 150e3, 6000, 300, 0.3);
+        planeContact(motion, body(head), {}, r(head, 0.095), roof, 150e3, 6000, 300, 0.3);
         // The door, with what the side structure pushes in; a side airbag stands between it and the occupant.
         Plane trim = door;
         trim.point += left * doorNow;
@@ -624,8 +764,9 @@ struct Occupant::State {
         const bool broken = sideWindow.present() && (sideWindow.brokenByDummy <= time ||
                                                      (sideWindow.pane < paneBroken.size() && static_cast<double>(paneBroken[sideWindow.pane]) <= time));
         const Plane glass{sideWindow.centre + left * doorNow, sideWindow.outward * -1.0};
-        for (const auto& [part, radius] : {std::pair{pelvis, 0.125}, std::pair{upperTorso, 0.13}, std::pair{head, 0.095},
-                                           std::pair{seat.side > 0 ? upperArmLeft : upperArmRight, 0.05}}) {
+        const BodyPart arm = seat.side > 0 ? upperArmLeft : upperArmRight;
+        for (const auto& [part, radius] : {std::pair{pelvis, r(pelvis, 0.125)}, std::pair{upperTorso, r(upperTorso, 0.13)}, std::pair{head, r(head, 0.095)},
+                                           std::pair{arm, r(arm, 0.05)}}) {
             const bool atWindow = sideWindow.present() && sideWindow.faces(motion.initial(body(part).x) - left * doorNow);
             if (!atWindow) {
                 planeContact(motion, body(part), {}, radius, trim, 150e3, none, 500, 0.3);
@@ -664,7 +805,7 @@ struct Occupant::State {
         double out = 0, total = 0;
         for (std::size_t i = 0; i < bodyCount; ++i) {
             Body& b = bodies[i];
-            const double radius = std::min({shapes[i].halfExtent.x, shapes[i].halfExtent.y, shapes[i].halfExtent.z});
+            const double radius = std::min({sized[i].halfExtent.x, sized[i].halfExtent.y, sized[i].halfExtent.z});
             const auto press = [&](double penetration, const Vec3& normal, double stiffness, double friction) {
                 if (penetration <= 0)
                     return;
@@ -754,7 +895,7 @@ struct Occupant::State {
             beltForce += shoulderTension;
             bagPressure += bagGauge;
             outside += outsideNow;
-            chestLoad += 0.007e-3 * shoulderTension + 0.003e-3 * distributedChestLoad;
+            chestLoad += (harness ? 0.6 : 1.0) * ribsBelt * shoulderTension + ribsSpread * distributedChestLoad;
             integrate();
             time += step;
             if ((i + 1) % stepsPerSample == 0)
@@ -768,6 +909,12 @@ struct Occupant::State {
 Occupant::Occupant(const Scene& scene, std::size_t seat, const OccupantSetup& setup) : state(std::make_unique<State>()) {
     state->setup = setup;
     state->seat = scene.vehicle.seats.at(seat);
+    // The driver is an adult, and only the front seats have a frontal airbag.
+    if (seat == 0)
+        state->setup.dummy = DummyKind::adult;
+    if (state->seat.row != 0)
+        state->setup.airbag = false;
+    state->setup.dummy = static_cast<DummyKind>(std::clamp(static_cast<int>(state->setup.dummy), 0, dummyKindCount - 1));
     state->pose(scene, seat);
     Motion motion{{}, {}, {}, Quat{1, 0, 0, 0}};
     motion.from = motion.to = {Vec3{}, Quat{1, 0, 0, 0}};
@@ -794,6 +941,7 @@ void Occupant::follow(std::span<const Frame> frames, std::span<const float> pane
 const std::vector<OccupantFrame>& Occupant::frames() const { return state->frames; }
 const InjuryChannels& Occupant::channels() const { return state->channels; }
 const OccupantSetup& Occupant::setup() const { return state->setup; }
+DummyLimits Occupant::limits() const { return injuryLimits(state->dummy); }
 const std::vector<GlassStrike>& Occupant::strikes() const { return state->strikes; }
 double Occupant::fireTime() const { return state->fired; }
 
@@ -822,16 +970,19 @@ Injuries Occupant::injuries() const {
     result.ejection = std::ranges::max(c.ejection);
     result.ejectionEnd = c.ejection.back();
     result.neckTension = std::ranges::max(axial);
-    // Nij: axial force and bending moment against the intercepts of the 50th percentile male.
+    // Nij: axial force and bending moment against the intercepts of the dummy.
+    const DummyLimits limit = injuryLimits(state->dummy);
     for (std::size_t i = 0; i < axial.size(); ++i) {
-        const double force = axial[i] > 0 ? axial[i] / 6806.0 : -axial[i] / 6160.0;
-        const double bending = moment[i] > 0 ? moment[i] / 310.0 : -moment[i] / 135.0;
+        const double force = axial[i] > 0 ? axial[i] / limit.neckTension : -axial[i] / limit.neckCompression;
+        const double bending = moment[i] > 0 ? moment[i] / limit.neckFlexion : -moment[i] / limit.neckExtension;
         result.neckInjury = std::max(result.neckInjury, force + bending);
     }
-    result.headRisk = headInjuryRisk(result.hic15);
-    result.chestRisk = chestInjuryRisk(result.chestDeflection);
+    // The risk curves are those of the adult: the criteria of a child are brought to its scale by the ratio of the limits.
+    const DummyLimits adult = injuryLimits(DummyKind::adult);
+    result.headRisk = headInjuryRisk(result.hic15 * adult.hic15 / limit.hic15);
+    result.chestRisk = chestInjuryRisk(result.chestDeflection * adult.chestDeflection / limit.chestDeflection);
     result.neckRisk = neckInjuryRisk(result.neckInjury);
-    result.femurRisk = femurInjuryRisk(std::max(result.femurLeft, result.femurRight));
+    result.femurRisk = limit.femur > 0 ? femurInjuryRisk(std::max(result.femurLeft, result.femurRight)) : 0.0;
     result.combinedRisk = 1 - (1 - result.headRisk) * (1 - result.chestRisk) * (1 - result.neckRisk) * (1 - result.femurRisk);
     return result;
 }

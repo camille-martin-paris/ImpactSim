@@ -1150,7 +1150,22 @@ struct Renderer::State {
         // The dummies, their belts and their airbags.
         if (options.occupants)
             for (const OccupantFrame& occupant : what.occupants) {
-                const auto shapes = dummyShapes();
+                const auto shapes = dummyShapes(occupant.dummy);
+                // The booster cushion or the child seat under a child.
+                for (std::size_t part = 0; part < occupant.device.size(); ++part) {
+                    const Vec3f h = occupant.deviceHalf[part];
+                    if (h.x <= 0)
+                        continue;
+                    const auto corner = [&](float x, float y, float z) {
+                        return Vec3f(occupant.device[part].position + occupant.device[part].rotation.rotate(Vec3{x * h.x, y * h.y, z * h.z}));
+                    };
+                    const std::array<std::uint8_t, 4> shell{52, 58, 70, 255};
+                    for (const float side : {-1.0f, 1.0f}) {
+                        quad(corner(side, -1, -1), corner(side, 1, -1), corner(side, 1, 1), corner(side, -1, 1), shell, plastic);
+                        quad(corner(-1, side, -1), corner(1, side, -1), corner(1, side, 1), corner(-1, side, 1), shell, plastic);
+                        quad(corner(-1, -1, side), corner(1, -1, side), corner(1, 1, side), corner(-1, 1, side), shell, plastic);
+                    }
+                }
                 for (std::size_t body = 0; body < bodyCount; ++body) {
                     // The head and the pelvis carry the black and yellow targets of a test.
                     const bool marked = body == static_cast<std::size_t>(BodyPart::head) || body == static_cast<std::size_t>(BodyPart::pelvis);
@@ -1166,6 +1181,7 @@ struct Renderer::State {
                     }
                 };
                 ribbon(occupant.shoulderBelt);
+                ribbon(occupant.harness);
                 ribbon(occupant.lapBelt);
                 if (occupant.airbagRadius > 0) {
                     const double r = occupant.airbagRadius;

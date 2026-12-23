@@ -128,10 +128,27 @@ traverse de pare-chocs, un tablier, un groupe motopropulseur, quatre roues, deux
 
 ## Mannequins
 
-Chaque place avant peut recevoir un mannequin articulé aux masses et dimensions du Hybrid III 50e centile homme (77,7 kg) :
+Chacune des quatre places peut recevoir un mannequin articulé aux masses et dimensions du Hybrid III 50e centile homme (77,7 kg) :
 quinze corps rigides reliés au cou, à la colonne, aux épaules, coudes, hanches, genoux et chevilles, avec raideurs et
 butées articulaires. Il est porté par l'habitacle calculé par le solveur de structure (siège, plancher, pédalier, volant,
 porte, pare-brise), avec l'intrusion mesurée sur le maillage, sans action en retour sur la structure, comme sur un chariot.
+À l'arrière, ce que le mannequin rencontre devant lui est le dossier d'un siège avant, et il n'y a pas d'airbag frontal.
+
+Toute place sauf celle du conducteur peut recevoir un enfant : le Hybrid III 6 ans (23,4 kg), sur un rehausseur sous la
+ceinture du véhicule, ou le Hybrid III 3 ans (16,2 kg), dans un siège face à la route à harnais cinq points tenu par sa
+coque. Un mannequin enfant est le mannequin adulte mis à l'échelle : le tronc par la hauteur assise, les membres par leur
+longueur, la tête par sa taille, les masses à celles du mannequin, et les articulations et contacts assouplis en
+proportion. Ce n'est pas un modèle distinct du corps d'un enfant.
+
+| Mannequin | Masse | HIC15 | Thorax, 3 ms | Enfoncement thoracique | Cou : traction, compression | Cou : flexion, extension |
+| --- | --- | --- | --- | --- | --- | --- |
+| `adult`, homme du 50e centile | 77,7 kg | 700 | 60 g | 63 mm | 6806 N, 6160 N | 310 N m, 135 N m |
+| `child6`, six ans | 23,4 kg | 700 | 60 g | 40 mm | 2800 N, 2800 N | 93 N m, 37 N m |
+| `child3`, trois ans | 16,2 kg | 570 | 55 g | 34 mm | 2120 N, 2120 N | 68 N m, 27 N m |
+
+Ce sont les limites et les valeurs d'interception du Nij de la FMVSS 208 pour chaque mannequin. La norme ne fixe pas de
+limite aux fémurs d'un enfant. Les courbes de risque sont celles de l'adulte : les critères d'un enfant sont d'abord
+ramenés à l'échelle de l'adulte par le rapport des limites, ce qui est une approximation.
 
 Retenues : ceinture trois points (sangle élastique glissant sur l'épaule, le sternum et le bassin, prétensionneur, limiteur
 d'effort à 4,5 kN), airbag frontal conducteur ou passager, airbag latéral. Chaque airbag se désactive, siège par siège dans
@@ -150,7 +167,12 @@ NHTSA. L'enfoncement thoracique est une estimation tirée des efforts appliqués
 
 ```sh
 build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries mesures.csv
+build/release/bin/impactsim run --passenger adult --rear-left child6 --rear-right child3
 ```
+
+Avec ce modèle, dans un choc frontal pleine largeur à 50 km/h, l'enfant de six ans ceinturé à l'arrière relève un HIC15
+d'environ 150 et un enfoncement thoracique de 32 mm, l'enfant de trois ans dans son harnais un HIC15 d'environ 120 ; non
+retenus, tous deux dépassent leurs limites contre le siège de devant.
 
 ## Rendu
 
@@ -261,6 +283,9 @@ répertoire `ui` devant ceux qui sont embarqués.
   rupture des assemblages.
 - Pour garder un pas de temps raisonnable, les solveurs explicites alourdissent les plus petits éléments ; la part de
   masse ajoutée est affichée avec les résultats.
+- Un mannequin enfant est le modèle adulte mis à l'échelle, avec des dispositifs de retenue nominaux fixés rigidement
+  au véhicule : pas de jeu ISOFIX, pas de sangle supérieure, pas de mauvaise installation, pas de siège dos à la route.
+- Les mannequins ne se heurtent pas entre eux, et celui qui traverse le véhicule ne rencontre rien du côté opposé.
 - Les mannequins suivent l'habitacle sans agir sur lui. L'enfoncement thoracique est estimé à partir des efforts, non
   mesuré sur une cage déformable. Les critères sont ceux d'un choc frontal : en choc latéral ils ne sont pas pertinents.
 - L'intrusion en choc latéral contre poteau est probablement surestimée.

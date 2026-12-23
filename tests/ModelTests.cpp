@@ -40,7 +40,10 @@ int main() {
             suite.near(low.z, 0.0, 1e-6, "the tyres stand on the ground");
             const auto mass = mesh.lumpedMasses();
             suite.check(std::ranges::all_of(mass, [](double m) { return m > 0; }), "every node carries mass");
-            suite.check(vehicle.seats.size() == 2 && vehicle.seats[0].hasSteeringWheel && vehicle.seats[0].hPoint.y > 0, "left-hand drive");
+            suite.check(vehicle.seats.size() == 4 && vehicle.seats[0].hasSteeringWheel && vehicle.seats[0].hPoint.y > 0, "left-hand drive");
+            suite.check(vehicle.seats[2].row == 1 && vehicle.seats[3].row == 1 && vehicle.seats[2].hPoint.y > 0 && vehicle.seats[3].hPoint.y < 0 &&
+                            vehicle.seats[2].hPoint.x < vehicle.seats[0].hPoint.x - 0.7 && -vehicle.seats[2].hPoint.x < spec.roofEnd,
+                        "a rear bench under the roof, behind the front seats");
             suite.check(std::ranges::count_if(mesh.flags, [](std::uint8_t f) { return (f & nodeCabin) != 0; }) > 100, "a passenger cell to follow");
         }
     });

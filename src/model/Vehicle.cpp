@@ -711,6 +711,22 @@ private:
             seat.floorZ = floorZ;
             vehicle.seats.push_back(seat);
         }
+        // The rear bench: what its occupants meet in front of them is the back of the front seats.
+        const double sRear = sH + 0.86;
+        for (const double side : {1.0, -1.0}) {
+            Seat seat;
+            seat.side = side;
+            seat.row = 1;
+            seat.hPoint = {-sRear, side * 0.35 * spec.width / 1.8, floorZ + seatHeight + 0.03};
+            seat.backAngle = degrees(25);
+            seat.dRing = {-(sRear + 0.40), side * (halfWidth(sRear) - 0.10), seat.hPoint.z + 0.60};
+            seat.buckle = {-(sRear + 0.04), seat.hPoint.y - side * 0.23, seat.hPoint.z - 0.08};
+            seat.lapAnchor = {-(sRear + 0.04), seat.hPoint.y + side * 0.25, seat.hPoint.z - 0.10};
+            seat.kneeBolsterX = -(sH + 0.30);
+            seat.toePanX = -(sH - 0.05);
+            seat.floorZ = floorZ;
+            vehicle.seats.push_back(seat);
+        }
     }
 
     VehicleSpec spec;

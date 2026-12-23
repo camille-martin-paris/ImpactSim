@@ -26,7 +26,7 @@ int main() {
         for (int i = 0; i < 600 && !has(status = backend.status(), "\"state\":\"done\""); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         suite.check(has(status, "\"state\":\"done\""), "done");
-        suite.check(has(status, "\"scenario\":[1,0,0,56,0.4,0.12,0.15,1,1,0,1,0,1,1,50]"), "the scenario asked: " + status.substr(0, 200));
+        suite.check(has(status, "\"scenario\":[1,0,0,56,0.4,0.12,0.15,1,1,0,1,0,1,1,50,0,0,1,1,0,1,2]"), "the scenario asked: " + status.substr(0, 200));
         suite.check(has(status, "\"frames\":121"), "a frame every millisecond");
         const std::string results = backend.results();
         suite.check(has(results, "\"seat\":\"driver\"") && has(results, "\"seat\":\"passenger\""), "two dummies");
@@ -43,7 +43,7 @@ int main() {
         for (int i = 0; i < 600 && !has(status = backend.status(), "\"state\":\"done\""); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         suite.check(has(status, "\"state\":\"done\""), "done");
-        suite.check(has(status, "\"scenario\":[6,0,0,50,0.5,0.1,0.15,1,1,1,0,1,1,3,40]"), "the scenario asked: " + status.substr(0, 200));
+        suite.check(has(status, "\"scenario\":[6,0,0,50,0.5,0.1,0.15,1,1,1,0,1,1,3,40,0,0,1,1,0,1,2]"), "the scenario asked: " + status.substr(0, 200));
         suite.check(has(status, "\"opponentVelocityChange\":") && !has(status, "\"opponentVelocityChange\":0,"), "the opponent is reported");
         const std::string results = backend.results();
         suite.check(has(results, "\"opponentVelocity\":[") && has(results, "\"opponentAcceleration\":["), "its channels too");
