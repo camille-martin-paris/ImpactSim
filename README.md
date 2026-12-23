@@ -16,7 +16,7 @@ ImpactSim shows what happens during the tenth of a second of a crash: how a body
 goes, and what the occupants go through. It is a single executable with nothing to install and no run-time dependency
 other than a Vulkan driver, meant for teaching, for outreach and for the curious.
 
-- **A test in a few clicks**: six test configurations, five vehicles, the speed, the overlap, the occupants and their
+- **A test in a few clicks**: six test configurations, four vehicles, the speed, the overlap, the occupants and their
   restraints.
 - **Four solvers** for the same scenario, from explicit finite elements to a three-mass model, so that what each one
   sees, and what it costs, can be compared.
@@ -42,7 +42,7 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png crash.png
 In the interface:
 
 - **Test**: six configurations (full-width frontal, offset frontal against a deformable barrier, small overlap,
-  frontal pole, side pole, oblique wall), five vehicles, four solvers, speed, overlap, duration, mesh size, a driver
+  frontal pole, side pole, oblique wall), four vehicles, four solvers, speed, overlap, duration, mesh size, a driver
   and a passenger with or without belt and airbag.
 - **Playback**: from real time down to 1/200, looping or not; the time slider moves freely along the deceleration
   pulse, even while the computation is running, within the part already computed. Space, arrow keys (1 ms, 10 ms with

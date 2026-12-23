@@ -16,7 +16,7 @@ ImpactSim montre ce qui se passe pendant le dixième de seconde d'un choc : comm
 l'énergie, ce que subissent les occupants. Le programme tient en un exécutable, sans installation ni dépendance à
 l'exécution autre qu'un pilote Vulkan, et s'adresse à l'enseignement, à la vulgarisation et à la curiosité.
 
-- **Un essai en quelques clics** : six configurations d'essai, cinq véhicules, la vitesse, le recouvrement, les
+- **Un essai en quelques clics** : six configurations d'essai, quatre véhicules, la vitesse, le recouvrement, les
   occupants et leurs retenues.
 - **Quatre méthodes de calcul** sur le même scénario, des éléments finis explicites au modèle à trois masses, pour
   comparer ce que chacune voit et ce qu'elle coûte.
@@ -41,7 +41,7 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
 Dans l'interface :
 
 - **Essai** : six configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
-  recouvrement, poteau frontal, poteau latéral, mur oblique), cinq véhicules, quatre méthodes de calcul, vitesse,
+  recouvrement, poteau frontal, poteau latéral, mur oblique), quatre véhicules, quatre méthodes de calcul, vitesse,
   recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
 - **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
   décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
