@@ -131,7 +131,17 @@ butées articulaires. Il est porté par l'habitacle calculé par le solveur de s
 porte, pare-brise), avec l'intrusion mesurée sur le maillage, sans action en retour sur la structure, comme sur un chariot.
 
 Retenues : ceinture trois points (sangle élastique glissant sur l'épaule, le sternum et le bassin, prétensionneur, limiteur
-d'effort à 4,5 kN), airbag frontal conducteur ou passager, airbag latéral. Critères relevés : HIC15, accélération thoracique
+d'effort à 4,5 kN), airbag frontal conducteur ou passager, airbag latéral. Chaque airbag se désactive, siège par siège dans
+l'interface, avec `--no-airbag` et `--no-side-airbag` en ligne de commande.
+
+L'airbag frontal est un volume de gaz et non un coussin imposé : un générateur le remplit en 25 à 35 ms, des évents le
+vident, et la tête et le thorax qui s'y enfoncent lui prennent du volume, ce qui fait monter sa pression. Cette pression,
+sur la surface en contact, est ce qui retient le mannequin : un occupant non ceinturé charge donc davantage le sac et le
+trouve plus raide. Le gaz est pris à température constante et le sac comme une boule ; la toile, ses plis et ses sangles
+ne sont pas modélisés, pas plus qu'un occupant assis trop près d'un sac encore en cours de déploiement. L'airbag latéral
+reste un coussin de raideur fixée. La pression de l'airbag frontal est enregistrée avec les autres voies.
+
+Critères relevés : HIC15, accélération thoracique
 sur 3 ms, effort dans les fémurs, Nij, effort de ceinture, avec les limites de la FMVSS 208 et les courbes de risque de la
 NHTSA. L'enfoncement thoracique est une estimation tirée des efforts appliqués au thorax, non une mesure.
 

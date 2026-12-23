@@ -135,8 +135,17 @@ steering wheel, door, windscreen), with the intrusion measured on the mesh, and 
 on a sled.
 
 Restraints: a three-point belt (an elastic webbing that slides over the shoulder, the sternum and the pelvis, with a
-pretensioner and a 4.5 kN load limiter), a frontal airbag for the driver or the passenger, a side airbag. Criteria
-recorded: HIC15, chest acceleration over 3 ms, femur loads, Nij, belt load, with the limits of FMVSS 208 and NHTSA's
+pretensioner and a 4.5 kN load limiter), a frontal airbag for the driver or the passenger, a side airbag. Each airbag
+can be switched off, per seat in the interface, with `--no-airbag` and `--no-side-airbag` on the command line.
+
+The frontal airbag is a volume of gas, not a prescribed cushion: an inflator fills it in 25 to 35 ms, vents empty it,
+and the head and the torso that sink into it take some of its volume, which raises its pressure. That pressure, over the
+area in contact, is what holds the dummy back, so an unbelted occupant loads the bag harder and finds it stiffer. The gas
+is taken at a constant temperature and the bag as a ball; the fabric, its folds and its tethers are not modelled, nor is
+an occupant sitting too close to a bag that is still unfolding. The side airbag remains a cushion of set stiffness. The
+pressure of the frontal airbag is recorded with the other channels.
+
+Criteria recorded: HIC15, chest acceleration over 3 ms, femur loads, Nij, belt load, with the limits of FMVSS 208 and NHTSA's
 risk curves. Chest deflection is an estimate drawn from the loads applied to the chest, not a measurement.
 
 ```sh

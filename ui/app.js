@@ -226,13 +226,13 @@ function occupants(r) {
       card.querySelector("small").textContent = t("restraint." + (o.belted ? (o.airbag ? "both" : "belt") : o.airbag ? "airbag" : "none"));
       card.querySelector(".risk small").textContent = t("risk");
       host.append(card);
-      for (const [name, series] of [["head", ["head", "chest"]], ["belt", ["belt", "femurLeft", "femurRight"]]]) {
+      for (const [name, series] of [["head", ["head", "chest"]], ["belt", ["belt", "femurLeft", "femurRight"]], ...(o.airbag ? [["airbag", ["airbag"]]] : [])]) {
         const box = document.createElement("div");
         box.className = "chart";
         box.innerHTML = `<header><b></b><small></small><div class="keys"></div></header><canvas></canvas>`;
         box.querySelector("b").textContent = t(`chart.${name}`);
         box.querySelector("small").textContent = t(`chart.${name}.note`);
-        for (const [i, label] of series.entries()) {
+        for (const [i, label] of series.length > 1 ? series.entries() : []) {
           const entry = document.createElement("span"), mark = document.createElement("i");
           mark.style.background = `var(--series-${i + 1})`;
           entry.append(mark, t("series." + label));
