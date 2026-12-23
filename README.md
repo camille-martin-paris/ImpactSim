@@ -1,44 +1,70 @@
 # ImpactSim
 
-Simulation open source de chocs de véhicules, en C++23 avec modules : quatre méthodes de calcul, des mannequins
-articulés, un rendu Vulkan et une interface servie par [WebFront](https://github.com/BareNative/WebFront).
+**English** · [Français](README.fr.md)
 
-![L'interface d'ImpactSim : choc frontal décalé d'un SUV, mannequins et critères lésionnels](docs/interface.jpg)
+An open-source vehicle crash simulator written in C++23 with modules: four solvers, articulated crash-test dummies, a
+Vulkan renderer and an interface served by [WebFront](https://github.com/BareNative/WebFront).
 
-> **Outil pédagogique.** Les modèles sont simplifiés et n'ont été validés contre aucun essai réel. Les résultats donnent
-> des ordres de grandeur et des tendances ; ils ne doivent servir à aucune décision de conception ou de sécurité.
+![A DeLorean DMC-12 against a rigid wall at 50 km/h, in slow motion: realistic view and von Mises stress](docs/delorean.gif)
 
-## Utiliser
+*A DeLorean DMC-12 against a rigid wall at 50 km/h, computed with explicit finite elements: 110 ms of impact in slow
+motion, in the realistic view and as von Mises stress.*
+
+![The ImpactSim interface: offset frontal impact of an SUV, dummies and injury criteria](docs/interface.jpg)
+
+> **A teaching tool.** The models are simplified and have not been validated against any physical test. The results give
+> orders of magnitude and trends; they must not inform any design or safety decision.
+
+## About the project
+
+ImpactSim shows what happens during the tenth of a second of a crash: how a body shell crumples, where the energy
+goes, and what the occupants go through. It is a single executable with nothing to install and no run-time dependency
+other than a Vulkan driver, meant for teaching, for outreach and for the curious.
+
+- **A test in a few clicks**: six test configurations, five vehicles, the speed, the overlap, the occupants and their
+  restraints.
+- **Four solvers** for the same scenario, from explicit finite elements to a three-mass model, so that what each one
+  sees, and what it costs, can be compared.
+- **Articulated dummies** of the Hybrid III kind, belted or not, with airbags, and the injury criteria of regulatory
+  tests.
+- **Eight views** in the manner of the industry's tools, from wireframe to stress contours and to a textured, shadowed
+  rendering.
+- **Free playback**: from real time down to 1/200, with a slider that moves anywhere in the impact.
+- **A native window** on Linux, Windows and macOS, or the browser on request.
+
+Everything is written in C++23 with modules, with no third-party library other than WebFront for the interface and the
+Vulkan headers; the image encoders, the measurement filters, the solvers and the tests all live in this repository.
+
+## Using it
 
 ```sh
-build/release/bin/impactsim            # l'interface, dans sa fenêtre
-build/release/bin/impactsim --browser  # ou dans le navigateur du système
-build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv mesures.csv
-build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
+build/release/bin/impactsim            # the interface, in its own window
+build/release/bin/impactsim --browser  # or in the system's browser
+build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv measurements.csv
+build/release/bin/impactsim render --vehicle delorean --time 0.09 --mode realistic --png crash.png
 ```
 
-Dans l'interface :
+In the interface:
 
-- **Essai** : six configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
-  recouvrement, poteau frontal, poteau latéral, mur oblique), quatre véhicules, quatre méthodes de calcul, vitesse,
-  recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
-- **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
-  décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
-  Début et Fin au clavier.
-- **Vues** : fil de fer, lignes cachées, ombré, déformation plastique, contrainte de von Mises, déplacement, rayons X,
-  réaliste (touches 1 à 8). Glisser pour tourner, Maj ou bouton droit pour déplacer, molette ou pincement pour
-  approcher.
-- **Résultats** : mesures de l'essai, courbes synchronisées avec le curseur (un clic y déplace le temps), bilan
-  d'énergie, critères lésionnels de chaque mannequin face à leurs limites.
+- **Test**: six configurations (full-width frontal, offset frontal against a deformable barrier, small overlap,
+  frontal pole, side pole, oblique wall), five vehicles, four solvers, speed, overlap, duration, mesh size, a driver
+  and a passenger with or without belt and airbag.
+- **Playback**: from real time down to 1/200, looping or not; the time slider moves freely along the deceleration
+  pulse, even while the computation is running, within the part already computed. Space, arrow keys (1 ms, 10 ms with
+  Shift), Home and End on the keyboard.
+- **Views**: wireframe, hidden line, shaded, plastic strain, von Mises stress, displacement, X-ray, realistic (keys 1 to
+  8). Drag to orbit, Shift or the right button to pan, the wheel or a pinch to zoom.
+- **Results**: the measurements of the test, curves synchronised with the slider (a click on one moves the time), the
+  energy balance, and the injury criteria of each dummy against their limits.
 
-L'interface est en français et en anglais, en thème sombre ou clair, et se replie en panneaux superposés sur un écran
-étroit. Les images sont dessinées par le moteur et envoyées en JPEG ; leur définition baisse pendant un mouvement quand la
-machine dessine lentement (pilote logiciel) et remonte à l'arrêt.
+The interface is available in French and in English, in a dark or a light theme, and folds into stacked panels on a
+narrow screen. The pictures are drawn by the engine and sent as JPEG; their resolution drops during a movement when the
+machine draws slowly (a software driver) and comes back when it stops.
 
-## Construire
+## Building
 
-Il faut CMake 4.2 ou plus récent, Ninja, et un compilateur qui connaît les modules C++23 et `import std;` :
-GCC 16.1, Clang 20 avec libc++ (sous macOS, le LLVM de Homebrew), ou MSVC 19.40.
+You need CMake 4.2 or later, Ninja, and a compiler that knows C++23 modules and `import std;`: GCC 16.1, Clang 20 with
+libc++ (on macOS, Homebrew's LLVM), or MSVC 19.40.
 
 ```sh
 cmake --preset release
@@ -46,114 +72,144 @@ cmake --build build/release
 ctest --test-dir build/release --output-on-failure
 ```
 
-[cppmcache](https://github.com/ambroise-leclerc/cppmcache), le cache de compilation qui comprend les modules C++, est
-utilisé comme lanceur du compilateur : celui de la machine s'il est installé, sinon la version épinglée, téléchargée et
-vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
+[cppmcache](https://github.com/ambroise-leclerc/cppmcache), the compilation cache that understands C++ modules, is used
+as the compiler launcher: the one on the machine if it is installed, otherwise the pinned release, downloaded and
+checked against its SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` builds without a cache.
 
-## Organisation
+On Linux the native window needs WebKitGTK 6.0 at build time (`libwebkitgtk-6.0-dev` on Debian and Ubuntu); without it
+the build still succeeds and the interface opens in the browser.
 
-| Répertoire | Contenu |
+## Layout
+
+| Directory | Contents |
 | --- | --- |
-| `src/core` | module `impactsim.core` : algèbre, filtres SAE J211 et critères lésionnels, encodeurs PNG et JPEG |
-| `src/model` | module `impactsim.model` : matériaux, véhicules générés à partir de leurs cotes, obstacles, scénarios d'essai |
-| `src/physics` | module `impactsim.physics` : les quatre solveurs, le contact, la conduite d'une simulation et ses mesures |
-| `src/occupant` | module `impactsim.occupant` : mannequins articulés, ceintures, airbags, critères lésionnels |
-| `src/render` | module `impactsim.render` : rendu Vulkan hors écran, huit vues |
-| `shaders` | sources GLSL ; le SPIR-V compilé est versionné (`src/render/Shaders.inc`) |
-| `src/app` | l'exécutable `impactsim` : ligne de commande, moteur de l'interface (`Backend`), hôte WebFront (`Host.cpp`) |
-| `ui` | l'interface : HTML, CSS et JavaScript sans dépendance ni étape de construction, embarqués dans l'exécutable |
-| `tests` | suites de tests, sans bibliothèque tierce |
-| `cmake` | `import std;`, cache de compilation, avertissements |
+| `src/core` | module `impactsim.core`: algebra, SAE J211 filters and injury criteria, PNG and JPEG encoders |
+| `src/model` | module `impactsim.model`: materials, vehicles generated from their dimensions, obstacles, test scenarios |
+| `src/physics` | module `impactsim.physics`: the four solvers, contact, the running of a simulation and its measurements |
+| `src/occupant` | module `impactsim.occupant`: articulated dummies, belts, airbags, injury criteria |
+| `src/render` | module `impactsim.render`: off-screen Vulkan rendering, eight views |
+| `shaders` | GLSL sources; the compiled SPIR-V is kept under version control (`src/render/Shaders.inc`) |
+| `src/app` | the `impactsim` executable: command line, engine of the interface (`Backend`), WebFront host (`Host.cpp`) |
+| `ui` | the interface: HTML, CSS and JavaScript with no dependency and no build step, embedded in the executable |
+| `tests` | test suites, with no third-party library |
+| `tools` | shader compilation, the animation of this page |
+| `cmake` | `import std;`, compilation cache, warnings |
 
-## Méthodes de calcul
+## Solvers
 
-Quatre méthodes simulent le même scénario, au choix :
+Four methods simulate the same scenario:
 
-| Méthode | Principe | Usage |
+| Method | Principle | Use |
 | --- | --- | --- |
-| Éléments finis explicites | coques minces : membrane à déformation constante en grands déplacements, plasticité de von Mises en contraintes planes, charnières de flexion à moment plastique, rupture fragile des vitrages | la référence du projet |
-| Masses-liaisons | réseau 3D de masses reliées par des barres élastoplastiques | plus rapide, moins fidèle en flexion |
-| Dynamique par positions (XPBD) | contraintes de distance résolues sur les positions, inconditionnellement stable | aperçu rapide |
-| Paramètres concentrés | trois masses et des ressorts d'écrasement à plateau, d'après Kamal (1970) | impulsion de décélération en une fraction de seconde |
+| Explicit finite elements | thin shells: constant-strain membrane in large displacements, von Mises plasticity in plane stress, bending hinges with a plastic moment, brittle failure of glazing | the reference of the project |
+| Mass-spring | a 3D lattice of masses joined by elastic-plastic bars | faster, less faithful in bending |
+| Position-based dynamics (XPBD) | distance constraints solved on positions, unconditionally stable | a quick preview |
+| Lumped parameters | three masses and crush springs with a plateau, after Kamal (1970) | a deceleration pulse in a fraction of a second |
 
-Le contact couvre le sol, les obstacles rigides, la barrière déformable en nid d'abeille (écrasement cellule par cellule) et
-l'auto-contact de la structure. Les mesures suivent la pratique des essais : accélération filtrée CFC 60 (SAE J211),
-écrasement dynamique, effort sur la barrière, bilan d'énergie.
-
-```sh
-build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv essai.csv --obj final.obj
-```
-
-Limites à connaître : les véhicules sont des modèles génériques construits à partir de leurs cotes, pas des modèles validés
-sur essais. Le pas de temps explicite est tenu par une redistribution de masse (de l'ordre de 10 % de la masse déplacée entre
-nœuds, la masse totale étant conservée), affichée à chaque calcul. Le bilan d'énergie affiché mesure la plus forte baisse de
-l'énergie dissipée, qui ne devrait jamais décroître. ImpactSim sert à comprendre et à montrer, pas à homologuer.
-
-## Mannequins
-
-Chaque place avant peut recevoir un mannequin articulé aux masses et dimensions du Hybrid III 50e centile homme (77,7 kg) :
-quinze corps rigides reliés au cou, à la colonne, aux épaules, coudes, hanches, genoux et chevilles, avec raideurs et
-butées articulaires. Il est porté par l'habitacle calculé par le solveur de structure (siège, plancher, pédalier, volant,
-porte, pare-brise), avec l'intrusion mesurée sur le maillage, sans action en retour sur la structure, comme sur un chariot.
-
-Retenues : ceinture trois points (sangle élastique glissant sur l'épaule, le sternum et le bassin, prétensionneur, limiteur
-d'effort à 4,5 kN), airbag frontal conducteur ou passager, airbag latéral. Critères relevés : HIC15, accélération thoracique
-sur 3 ms, effort dans les fémurs, Nij, effort de ceinture, avec les limites de la FMVSS 208 et les courbes de risque de la
-NHTSA. L'enfoncement thoracique est une estimation tirée des efforts appliqués au thorax, non une mesure.
+Contact covers the ground, rigid obstacles, the deformable honeycomb barrier (crushed cell by cell) and the
+self-contact of the structure. Measurements follow test practice: acceleration filtered at CFC 60 (SAE J211), dynamic
+crush, barrier force, energy balance.
 
 ```sh
-build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries mesures.csv
+build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv test.csv --obj final.obj
 ```
 
-## Rendu
+Worth knowing: the vehicles are generic models built from their dimensions, not models validated against tests. The
+explicit time step is held by redistributing mass (of the order of 10 % of the mass moved between nodes, the total
+being conserved), reported with every run. The energy balance reported is the largest drop of the dissipated energy,
+which should never decrease. ImpactSim is for understanding and for showing, not for type approval.
 
-Le rendu est fait par Vulkan, hors écran : aucune fenêtre n'est ouverte, l'image est relue puis affichée par l'interface ou
-écrite dans un fichier. La bibliothèque Vulkan du système est chargée à l'exécution (`libvulkan`, `vulkan-1.dll`, MoltenVK
-sur macOS) ; la construction ne demande ni SDK ni pilote, seuls les en-têtes Khronos sont téléchargés. Un pilote logiciel
-(lavapipe) suffit, c'est lui qui sert aux tests.
+## Vehicles
 
-| Vue | Usage |
+Vehicles are generated from their dimensions: a body of shells, front rails and their crash boxes, a bumper beam, a
+firewall, a powertrain, four wheels and two seats.
+
+| Vehicle | Length | Mass | Notes |
+| --- | --- | --- | --- |
+| `cityCar` | 3.75 m | 1,050 kg | a city car with a short bonnet |
+| `sedan` | 4.60 m | 1,450 kg | a three-box saloon |
+| `suv` | 4.65 m | 1,850 kg | a tall body on large wheels |
+| `van` | 4.95 m | 2,050 kg | a panel van |
+| `delorean` | 4.27 m | 1,233 kg | the DeLorean DMC-12: brushed stainless panels over a glass-fibre underbody, a backbone frame that forks into two rear rails, the engine behind the rear axle, which carries most of the weight, gull-wing doors and a central roof bar, louvres over the rear window, grey fascias, a black rubbing strip along the flanks, 14-inch wheels at the front and 15-inch at the rear, low reclined seats |
+
+The DeLorean uses the published dimensions of the car; the rest is drawn from photographs. Like the other vehicles it
+is meshed at 10 cm by default and more finely on request (`--mesh 0.06`, the mesh of the animation above): its outline
+and its parts are recognisable, without the detail of a CAD model.
+
+## Dummies
+
+Each front seat can carry an articulated dummy with the masses and dimensions of the 50th-percentile male Hybrid III
+(77.7 kg): fifteen rigid bodies joined at the neck, the spine, the shoulders, elbows, hips, knees and ankles, with joint
+stiffnesses and stops. It is carried by the passenger cell computed by the structural solver (seat, floor, toe pan,
+steering wheel, door, windscreen), with the intrusion measured on the mesh, and does not act back on the structure, as
+on a sled.
+
+Restraints: a three-point belt (an elastic webbing that slides over the shoulder, the sternum and the pelvis, with a
+pretensioner and a 4.5 kN load limiter), a frontal airbag for the driver or the passenger, a side airbag. Criteria
+recorded: HIC15, chest acceleration over 3 ms, femur loads, Nij, belt load, with the limits of FMVSS 208 and NHTSA's
+risk curves. Chest deflection is an estimate drawn from the loads applied to the chest, not a measurement.
+
+```sh
+build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries measurements.csv
+```
+
+## Rendering
+
+Rendering is done by Vulkan, off screen: the picture is read back, then shown by the interface or written to a file.
+The system's Vulkan library is loaded at run time (`libvulkan`, `vulkan-1.dll`, MoltenVK on macOS); the build needs
+neither an SDK nor a driver, only the Khronos headers, which are downloaded. A software driver (lavapipe) is enough,
+and is what the tests run on.
+
+| View | Use |
 | --- | --- |
-| `wireframe` | fil de fer : toutes les arêtes du maillage et les liaisons |
-| `hiddenLine` | maillage à lignes cachées, comme dans un pré-processeur |
-| `shaded` | ombrage à facettes, une couleur par pièce |
-| `plasticStrain`, `stress`, `deformation` | cartes de couleurs à bandes : déformation plastique, contrainte de von Mises, déplacement par rapport à l'habitacle |
-| `xray` | caisse translucide sur la structure et les occupants |
-| `realistic` | peinture, vitrages, pneus et bitume texturés, soleil et ombres portées |
+| `wireframe` | every edge of the mesh, and the links |
+| `hiddenLine` | the mesh with hidden lines removed, as in a pre-processor |
+| `shaded` | flat shading, one colour per part |
+| `plasticStrain`, `stress`, `deformation` | banded colour maps: plastic strain, von Mises stress, displacement relative to the passenger cell |
+| `xray` | a translucent body over the structure and the occupants |
+| `realistic` | textured paint, brushed stainless steel, glazing, tyres and asphalt, sunlight and cast shadows |
 
 ```sh
-build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mode realistic --png choc.png
+build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mode realistic --png crash.png
 ```
 
-Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
+`--sequence <n>` writes n pictures from the start of the impact to the instant asked; `tools/make-animation.py` (which
+needs Pillow) uses it to assemble the animation of this page:
+
+```sh
+tools/make-animation.py build/release/bin/impactsim docs/delorean.gif --vehicle delorean
+```
+
+After changing a shader, `tools/compile-shaders.py` (which needs `glslang`) regenerates `src/render/Shaders.inc`.
 
 ## Interface
 
-L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans une fenêtre qui lui est propre : WebView2 sous
-Windows, WKWebView sous macOS, WebKitGTK 6.0 sous Linux (paquet `libwebkitgtk-6.0-dev` à la construction). `--browser`
-l'ouvre dans le navigateur du système, `--serve` la sert sans rien ouvrir, `--port <n>` choisit le port. Sans moteur de
-fenêtre à la construction, ou sans affichage à l'exécution, le navigateur du système prend le relais et le programme le
-dit. La page ne calcule rien : elle choisit l'essai, tient l'horloge de la
-lecture et demande une image à la fois par le pont de WebFront (`view.render`), ce qui règle le débit sur ce que la
-machine sait dessiner. Le calcul tourne sur un fil d'exécution, le rendu sur un autre ; les images entre deux instants
-enregistrés (un par milliseconde) sont interpolées.
+The executable serves the interface on `127.0.0.1` with WebFront and opens it in a window of its own: WebView2 on
+Windows, WKWebView on macOS, WebKitGTK 6.0 on Linux. `--browser` opens it in the system's browser instead, `--serve`
+serves it without opening anything, and `--port <n>` chooses the port. Without a window engine at build time, or
+without a display at run time, the system's browser takes over and the program says so.
 
-`Host.cpp` est la seule unité qui inclut WebFront ; elle est compilée sans les modules et voit le moteur par un en-tête
-ordinaire, `Backend.hpp`. Pour travailler sur l'interface sans recompiler : `impactsim ui --ui ui` sert les fichiers du
-répertoire `ui` devant ceux qui sont embarqués.
+The page computes nothing: it chooses the test, keeps the playback clock and asks for one picture at a time through
+WebFront's bridge (`view.render`), which matches the frame rate to what the machine can draw. The computation runs on
+one thread and the rendering on another; pictures between two recorded instants (one per millisecond) are
+interpolated.
 
-## Limites connues
+`Host.cpp` is the only translation unit that includes WebFront; it is compiled without the modules and sees the engine
+through an ordinary header, `Backend.hpp`. To work on the interface without rebuilding, `impactsim ui --ui ui` serves
+the files of the `ui` directory ahead of the embedded ones.
 
-- Aucun modèle n'est recalé sur un essai : géométries génériques, matériaux nominaux, pas de points de soudure ni de
-  rupture des assemblages.
-- Pour garder un pas de temps raisonnable, les solveurs explicites alourdissent les plus petits éléments ; la part de
-  masse ajoutée est affichée avec les résultats.
-- Les mannequins suivent l'habitacle sans agir sur lui. L'enfoncement thoracique est estimé à partir des efforts, non
-  mesuré sur une cage déformable. Les critères sont ceux d'un choc frontal : en choc latéral ils ne sont pas pertinents.
-- L'intrusion en choc latéral contre poteau est probablement surestimée.
-- Sous Windows et macOS, l'intégration continue compile et teste le calcul, mais n'exécute pas le rendu (pas de pilote
-  Vulkan sur ses machines) ; le rendu est exercé sous Linux avec le pilote logiciel lavapipe.
+## Known limitations
+
+- No model is calibrated against a test: generic geometry, nominal materials, no spot welds and no failure of joints.
+- To keep a reasonable time step, the explicit solvers make the smallest elements heavier; the share of added mass is
+  reported with the results.
+- The dummies follow the passenger cell without acting on it. Chest deflection is estimated from loads, not measured on
+  a deformable rib cage. The criteria are those of a frontal impact: they are not relevant in a side impact.
+- Intrusion in a side impact against a pole is probably overestimated.
+- On Windows and macOS, continuous integration builds and tests the computation but does not run the renderer or open
+  the window (its machines have no Vulkan driver); both are exercised on Linux, with the lavapipe software driver and
+  WebKitGTK under a virtual display.
 
 ## Licence
 
-Apache-2.0, voir [LICENSE](LICENSE).
+Apache-2.0, see [LICENSE](LICENSE).
