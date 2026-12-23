@@ -282,7 +282,7 @@ build/release/bin/impactsim run --scenario fullWidthFrontal --azimuth 20
 ```
 
 Avec l'élévation, un véhicule passe au-dessus de l'autre : le nez relevé franchit le capot de l'adversaire et le remonte
-jusqu'au pare-brise, que le modèle de vitrage brise alors. Avec la méthode masses-ressorts, deux berlines à 50 km/h
+jusqu'au pare-brise, que le modèle de vitrage brise alors. Avec la méthode masses-liaisons, deux berlines à 50 km/h
 chacune relèvent 46 g et 369 mm d'écrasement à plat ; avec un nez relevé de 8 degrés, ce véhicule relève 28 g, met deux
 fois plus de temps à s'arrêter et parcourt 0,71 m après le contact, sur son adversaire. Le modèle à masses concentrées, qui
 ne connaît qu'une direction, écrase chaque colonne de la structure à partir du moment où l'obstacle l'atteint, de sorte
