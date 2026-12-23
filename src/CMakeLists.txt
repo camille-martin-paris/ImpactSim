@@ -32,6 +32,7 @@ add_library(impactsim_host STATIC app/Host.cpp)
 set_target_properties(impactsim_host PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 target_compile_features(impactsim_host PUBLIC cxx_std_23)
 target_link_libraries(impactsim_host PRIVATE WebFront::WebFront impactsim_backend)
+webfront_use_native_window(impactsim_host)
 webfront_embed_directory(impactsim_host "${PROJECT_SOURCE_DIR}/ui" CLASS AppUI NAMESPACE impactsim::ui EXCLUDE "(^|/)[.]")
 
 add_executable(impactsim app/Main.cpp)

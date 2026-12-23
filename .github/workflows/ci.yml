@@ -51,6 +51,19 @@ jobs:
         run: ctest --test-dir build --output-on-failure
       - name: The renderer drew, on the software driver
         run: build/bin/render_tests | grep 'render[:] drawing on'
+      - name: The interface opens in its own window
+        run: |
+          set -u
+          xvfb-run -a build/bin/impactsim --port 9321 > window.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            grep -q "interface connected" window.log && break
+            sleep 1
+          done
+          pkill -INT -x impactsim || true
+          wait || true
+          cat window.log
+          grep -q "interface connected" window.log
+          if grep -q -E "browser of the system|system browser" window.log; then echo "the window was not used"; exit 1; fi
       - name: Cache statistics
         if: always()
         run: cppmcache -s || true
