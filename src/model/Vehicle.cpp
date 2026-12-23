@@ -247,7 +247,7 @@ private:
         const std::array<float, 3> dark{0.06f, 0.06f, 0.07f};
         const bool side = std::abs(normal.y) > 0.5;
         if (normal.z < -0.6)
-            return part("underbody", PartKind::underbody, Surface::metal, highStrength, 0.0010, {0.16f, 0.17f, 0.18f});
+            return part("underbody", PartKind::underbody, Surface::metal, highStrength, 0.0015, {0.16f, 0.17f, 0.18f});
         const bool frontEnd = s < 0.20, rearEnd = s > spec.length - 0.20;
         if ((frontEnd || rearEnd) && normal.z < 0.7) {
             const double w = halfWidth(s);
@@ -609,8 +609,13 @@ private:
                 mesh().links.push_back({hub[0], hub[1], 8e-4, highStrength});
                 for (const std::uint32_t node : created)
                     mesh().addedMass[node] += wheelMass / static_cast<double>(created.size());
-                // Suspension arms to the nearest structure under the body.
+                // Suspension arms to the nearest structure under the body; rods from the inner rim keep the wheel pointing
+                // straight.
                 weld(hub, anchors, 4, 0.75, 3e-4, highStrength);
+                const std::size_t innerFace = side > 0 ? 0 : 1;
+                const std::array<std::uint32_t, 4> rods{inner[innerFace][0], inner[innerFace][segments / 4], inner[innerFace][segments / 2],
+                                                        inner[innerFace][3 * segments / 4]};
+                weld(rods, anchors, 2, 0.75, 2e-4, highStrength);
                 wheelMassTotal += wheelMass;
             }
     }
