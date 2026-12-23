@@ -4,6 +4,7 @@ import std;
 import impactsim.core;
 import impactsim.model;
 import impactsim.physics;
+import impactsim.occupant;
 
 using namespace impactsim;
 
@@ -25,6 +26,9 @@ int usage() {
     std::println("  --speed <km/h>  --mesh <metres>  --duration <seconds>");
     std::println("  --obj <file>    the mesh (model) or its last state (run) as Wavefront OBJ");
     std::println("  --csv <file>    time histories of a run");
+    std::println("  --dummies <file>  positions of the bodies of the dummies, frame by frame, as CSV");
+    std::println("  --injuries <file>  time histories measured on the dummies, as CSV");
+    std::println("  --unbelted  --no-airbag  --no-passenger");
     return 2;
 }
 
@@ -35,7 +39,7 @@ int main(int argc, char** argv) {
     if (arguments.empty() || (arguments[0] != "model" && arguments[0] != "run"))
         return usage();
     Scenario scenario = scenarioPreset(ScenarioKind::fullWidthFrontal);
-    std::string objPath, csvPath;
+    std::string objPath, csvPath, dummyPath, injuryPath;
     std::optional<double> speed, duration;
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
@@ -66,6 +70,16 @@ int main(int argc, char** argv) {
             speed = kilometresPerHour(std::atof(std::string(value()).c_str()));
         } else if (arguments[i] == "--duration") {
             duration = std::atof(std::string(value()).c_str());
+        } else if (arguments[i] == "--injuries") {
+            injuryPath = value();
+        } else if (arguments[i] == "--dummies") {
+            dummyPath = value();
+        } else if (arguments[i] == "--unbelted") {
+            scenario.driver.belted = scenario.passenger.belted = false;
+        } else if (arguments[i] == "--no-airbag") {
+            scenario.driver.airbag = scenario.passenger.airbag = false;
+        } else if (arguments[i] == "--no-passenger") {
+            scenario.passenger.present = false;
         } else if (arguments[i] == "--csv") {
             csvPath = value();
         } else if (arguments[i] == "--obj") {
@@ -102,6 +116,48 @@ int main(int argc, char** argv) {
         std::println("velocity change {:.1f} km/h, rebound {:.1f} km/h, peak barrier force {:.0f} kN, energy balance within {:.1f} %",
                      toKilometresPerHour(summary.velocityChange), toKilometresPerHour(summary.reboundVelocity), summary.peakBarrierForce / 1000,
                      summary.energyError * 100);
+        std::vector<Occupant> occupants;
+        const std::array setups{scenario.driver, scenario.passenger};
+        for (std::size_t seat = 0; seat < setups.size(); ++seat)
+            if (setups[seat].present) {
+                Occupant& occupant = occupants.emplace_back(simulation.scene(), seat, setups[seat]);
+                occupant.follow(simulation.frames());
+                const Injuries injuries = occupant.injuries();
+                std::println("{} ({}{}): HIC15 {:.0f}, chest {:.1f} g over 3 ms, chest deflection {:.0f} mm, femurs {:.1f} / {:.1f} kN, Nij {:.2f}, belt {:.1f} kN",
+                             seat == 0 ? "driver" : "passenger", setups[seat].belted ? "belted" : "unbelted", setups[seat].airbag ? ", airbag" : "",
+                             injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
+                             injuries.neckInjury, injuries.shoulderBeltPeak / 1000);
+                std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms", injuries.hicStart * 1000,
+                             injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000);
+                std::println("  risk: head {:.1f} %, chest {:.1f} %, neck {:.1f} %, femur {:.1f} %, combined {:.1f} %", injuries.headRisk * 100,
+                             injuries.chestRisk * 100, injuries.neckRisk * 100, injuries.femurRisk * 100, injuries.combinedRisk * 100);
+            }
+        if (!injuryPath.empty()) {
+            std::string text = "time_s,occupant,head_g,chest_g,neck_axial_N,neck_moment_Nm,femur_left_N,femur_right_N,shoulder_belt_N,chest_deflection_m\n";
+            for (std::size_t o = 0; o < occupants.size(); ++o) {
+                const InjuryChannels& c = occupants[o].channels();
+                for (std::size_t i = 0; i < c.size(); ++i)
+                    text += std::format("{:.4f},{},{:.2f},{:.2f},{:.0f},{:.1f},{:.0f},{:.0f},{:.0f},{:.4f}\n", static_cast<double>(i) * c.period, o,
+                                        c.headAcceleration[i], c.chestAcceleration[i], c.neckAxialForce[i], c.neckMoment[i], c.femurLeft[i],
+                                        c.femurRight[i], c.shoulderBeltForce[i], c.chestDeflection[i]);
+            }
+            if (!save(injuryPath, text))
+                return 1;
+        }
+        if (!dummyPath.empty()) {
+            std::string text = "time_s,occupant,body,x_m,y_m,z_m\n";
+            for (std::size_t o = 0; o < occupants.size(); ++o)
+                for (std::size_t f = 0; f < occupants[o].frames().size(); ++f)
+                    for (std::size_t b = 0; b < bodyCount; ++b) {
+                        // In the frame of the passenger cell, where the motion of the dummy reads best.
+                        const Pose& cabin = simulation.frames()[f].cabin;
+                        const Vec3 p = cabin.rotation.inverseRotate(occupants[o].frames()[f].bodies[b].position - cabin.position);
+                        text += std::format("{:.3f},{},{},{:.4f},{:.4f},{:.4f}\n", static_cast<double>(f) * Simulation::frameInterval, o,
+                                            dummyShapes()[b].name, p.x, p.y, p.z);
+                    }
+            if (!save(dummyPath, text))
+                return 1;
+        }
         if (!csvPath.empty()) {
             const Channels& c = simulation.channels();
             const auto filtered = simulation.filteredAcceleration();
