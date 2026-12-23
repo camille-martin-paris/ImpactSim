@@ -21,7 +21,7 @@ layout(push_constant) uniform Draw {
 
 const int modeHiddenLine = 0, modeShaded = 1, modeFringe = 2, modeXRay = 3, modeRealistic = 4;
 const int paint = 0, metal = 1, glass = 2, rubber = 3, plastic = 4, ground = 5, concrete = 6, honeycomb = 7, skin = 8, joint = 9, belt = 10,
-          fabric = 11, steel = 12, lamp = 13, stainless = 14;
+          fabric = 11, steel = 12, lamp = 13;
 
 // The sky of the realistic view: a clear day, brighter at the horizon.
 vec3 sky(vec3 direction) {

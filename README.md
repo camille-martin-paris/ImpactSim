@@ -5,11 +5,6 @@
 An open-source vehicle crash simulator written in C++23 with modules: four solvers, articulated crash-test dummies, a
 Vulkan renderer and an interface served by [WebFront](https://github.com/BareNative/WebFront).
 
-![A DeLorean DMC-12 against a rigid wall at 50 km/h, in slow motion: realistic view and von Mises stress](docs/delorean.gif)
-
-*A DeLorean DMC-12 against a rigid wall at 50 km/h, computed with explicit finite elements: 110 ms of impact in slow
-motion, in the realistic view and as von Mises stress.*
-
 ![The ImpactSim interface: offset frontal impact of an SUV, dummies and injury criteria](docs/interface.jpg)
 
 > **A teaching tool.** The models are simplified and have not been validated against any physical test. The results give
@@ -41,7 +36,7 @@ Vulkan headers; the image encoders, the measurement filters, the solvers and the
 build/release/bin/impactsim            # the interface, in its own window
 build/release/bin/impactsim --browser  # or in the system's browser
 build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv measurements.csv
-build/release/bin/impactsim render --vehicle delorean --time 0.09 --mode realistic --png crash.png
+build/release/bin/impactsim render --time 0.09 --mode realistic --png crash.png
 ```
 
 In the interface:
@@ -92,7 +87,7 @@ the build still succeeds and the interface opens in the browser.
 | `src/app` | the `impactsim` executable: command line, engine of the interface (`Backend`), WebFront host (`Host.cpp`) |
 | `ui` | the interface: HTML, CSS and JavaScript with no dependency and no build step, embedded in the executable |
 | `tests` | test suites, with no third-party library |
-| `tools` | shader compilation, the animation of this page |
+| `tools` | shader compilation, animations |
 | `cmake` | `import std;`, compilation cache, warnings |
 
 ## Solvers
@@ -130,11 +125,6 @@ firewall, a powertrain, four wheels and two seats.
 | `sedan` | 4.60 m | 1,450 kg | a three-box saloon |
 | `suv` | 4.65 m | 1,850 kg | a tall body on large wheels |
 | `van` | 4.95 m | 2,050 kg | a panel van |
-| `delorean` | 4.27 m | 1,233 kg | the DeLorean DMC-12: brushed stainless panels over a glass-fibre underbody, a backbone frame that forks into two rear rails, the engine behind the rear axle, which carries most of the weight, gull-wing doors and a central roof bar, louvres over the rear window, grey fascias, a black rubbing strip along the flanks, 14-inch wheels at the front and 15-inch at the rear, low reclined seats |
-
-The DeLorean uses the published dimensions of the car; the rest is drawn from photographs. Like the other vehicles it
-is meshed at 10 cm by default and more finely on request (`--mesh 0.06`, the mesh of the animation above): its outline
-and its parts are recognisable, without the detail of a CAD model.
 
 ## Dummies
 
@@ -167,17 +157,17 @@ and is what the tests run on.
 | `shaded` | flat shading, one colour per part |
 | `plasticStrain`, `stress`, `deformation` | banded colour maps: plastic strain, von Mises stress, displacement relative to the passenger cell |
 | `xray` | a translucent body over the structure and the occupants |
-| `realistic` | textured paint, brushed stainless steel, glazing, tyres and asphalt, sunlight and cast shadows |
+| `realistic` | textured paint, glazing, tyres and asphalt, sunlight and cast shadows |
 
 ```sh
 build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mode realistic --png crash.png
 ```
 
 `--sequence <n>` writes n pictures from the start of the impact to the instant asked; `tools/make-animation.py` (which
-needs Pillow) uses it to assemble the animation of this page:
+needs Pillow) uses it to assemble an animation:
 
 ```sh
-tools/make-animation.py build/release/bin/impactsim docs/delorean.gif --vehicle delorean
+tools/make-animation.py build/release/bin/impactsim crash.gif
 ```
 
 After changing a shader, `tools/compile-shaders.py` (which needs `glslang`) regenerates `src/render/Shaders.inc`.

@@ -296,7 +296,7 @@ std::string Backend::catalogue() const {
                             number(preset.overlap), number(preset.duration));
     }
     json += "],\"vehicles\":[";
-    for (int i = 0; i < vehicleKindCount; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const auto kind = static_cast<VehicleKind>(i);
         const VehicleSpec spec = vehicleSpec(kind);
         json += std::format("{}{{\"name\":{},\"length\":{},\"width\":{},\"height\":{},\"mass\":{}}}", i ? "," : "", jsonText(name(kind)), number(spec.length),
@@ -326,7 +326,7 @@ std::string Backend::catalogue() const {
 void Backend::run(const std::vector<double>& parameters) {
     const auto at = [&](std::size_t i, double otherwise) { return i < parameters.size() ? parameters[i] : otherwise; };
     Scenario scenario = scenarioPreset(kindOf<ScenarioKind>(at(0, 0), 6));
-    scenario.vehicle = kindOf<VehicleKind>(at(1, 1), vehicleKindCount);
+    scenario.vehicle = kindOf<VehicleKind>(at(1, 1), 4);
     scenario.solver = kindOf<SolverKind>(at(2, 2), 4);
     scenario.speed = kilometresPerHour(bounded(at(3, scenario.speed * 3.6), 5, 130, 50));
     scenario.overlap = bounded(at(4, scenario.overlap), 0.1, 1.0, scenario.overlap);
