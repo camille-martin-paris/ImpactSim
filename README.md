@@ -131,11 +131,27 @@ firewall, a powertrain, four wheels and two seats.
 
 ## Dummies
 
-Each front seat can carry an articulated dummy with the masses and dimensions of the 50th-percentile male Hybrid III
+Each of the four seats can carry an articulated dummy with the masses and dimensions of the 50th-percentile male Hybrid III
 (77.7 kg): fifteen rigid bodies joined at the neck, the spine, the shoulders, elbows, hips, knees and ankles, with joint
 stiffnesses and stops. It is carried by the passenger cell computed by the structural solver (seat, floor, toe pan,
 steering wheel, door, windscreen), with the intrusion measured on the mesh, and does not act back on the structure, as
-on a sled.
+on a sled. Behind, what a dummy meets in front of it is the back of a front seat, and there is no frontal airbag.
+
+Every seat but the driver's can take a child instead: the Hybrid III six-year-old (23.4 kg), on a booster cushion under
+the belt of the vehicle, or the Hybrid III three-year-old (16.2 kg), in a forward-facing seat with a five-point harness
+held by its shell. A child dummy is the adult one brought to scale: the trunk by the sitting height, the limbs by their
+length, the head by its size, the masses to those of the dummy, and the joints and contacts softened in proportion. It
+is not a separate model of the body of a child.
+
+| Dummy | Mass | HIC15 | Chest, 3 ms | Chest deflection | Neck: tension, compression | Neck: flexion, extension |
+| --- | --- | --- | --- | --- | --- | --- |
+| `adult`, 50th percentile male | 77.7 kg | 700 | 60 g | 63 mm | 6806 N, 6160 N | 310 N m, 135 N m |
+| `child6`, six years | 23.4 kg | 700 | 60 g | 40 mm | 2800 N, 2800 N | 93 N m, 37 N m |
+| `child3`, three years | 16.2 kg | 570 | 55 g | 34 mm | 2120 N, 2120 N | 68 N m, 27 N m |
+
+These are the limits and the Nij intercepts of FMVSS 208 for each dummy. The standard sets no femur limit for a child.
+The risk curves are those of the adult: the criteria of a child are first brought to the scale of the adult by the ratio
+of the limits, which is an approximation.
 
 Restraints: a three-point belt (an elastic webbing that slides over the shoulder, the sternum and the pelvis, with a
 pretensioner and a 4.5 kN load limiter), a frontal airbag for the driver or the passenger, a side airbag. Each airbag
@@ -153,7 +169,12 @@ risk curves. Chest deflection is an estimate drawn from the loads applied to the
 
 ```sh
 build/release/bin/impactsim run --solver lumpedParameter --unbelted --no-airbag --injuries measurements.csv
+build/release/bin/impactsim run --passenger adult --rear-left child6 --rear-right child3
 ```
+
+With this model, in a full-width frontal impact at 50 km/h, the belted six-year-old behind reads a HIC15 of about 150
+and a chest deflection of 32 mm, the harnessed three-year-old a HIC15 of about 120; loose, both go over their limits
+against the seat in front.
 
 ## Rendering
 
@@ -260,6 +281,9 @@ the files of the `ui` directory ahead of the embedded ones.
 - No model is calibrated against a test: generic geometry, nominal materials, no spot welds and no failure of joints.
 - To keep a reasonable time step, the explicit solvers make the smallest elements heavier; the share of added mass is
   reported with the results.
+- A child dummy is the adult model brought to scale, with nominal child restraints fixed rigidly to the vehicle: no
+  ISOFIX slack, no top tether, no misuse, no rear-facing seat.
+- Dummies do not meet each other, and one that crosses the vehicle finds nothing on the far side.
 - The dummies follow the passenger cell without acting on it. Chest deflection is estimated from loads, not measured on
   a deformable rib cage. The criteria are those of a frontal impact: they are not relevant in a side impact.
 - Intrusion in a side impact against a pole is probably overestimated.

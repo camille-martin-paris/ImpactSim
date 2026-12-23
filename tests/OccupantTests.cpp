@@ -186,6 +186,66 @@ int main() {
         suite.check(gone > 0, std::format("through a hole in the glass ({} elements)", gone));
     });
 
+    suite.test("child dummies: a six-year-old on a booster, a three-year-old in a seat with a harness", [&] {
+        const auto massOf = [](DummyKind kind) {
+            double mass = 0;
+            for (const BodyShape& shape : dummyShapes(kind))
+                mass += shape.mass;
+            return mass;
+        };
+        suite.near(massOf(DummyKind::child6), 23.4, 0.1, "mass of the Hybrid III six-year-old, kg");
+        suite.near(massOf(DummyKind::child3), 16.2, 0.1, "mass of the Hybrid III three-year-old, kg");
+        suite.check(injuryLimits(DummyKind::child3).hic15 < injuryLimits(DummyKind::adult).hic15 &&
+                        injuryLimits(DummyKind::child6).chestDeflection < injuryLimits(DummyKind::adult).chestDeflection &&
+                        injuryLimits(DummyKind::child6).neckTension < injuryLimits(DummyKind::adult).neckTension,
+                    "the limits of a child are lower than those of an adult");
+
+        // At rest, every dummy stays where it was sat, in every seat it can take.
+        Scenario still = scenarioPreset(ScenarioKind::fullWidthFrontal);
+        still.speed = 0;
+        still.duration = 0.10;
+        const Simulation rest = run(still);
+        suite.check(rest.scene().vehicle.seats.size() == 4, "four seats");
+        for (const std::size_t seat : {1uz, 2uz, 3uz})
+            for (const DummyKind kind : {DummyKind::adult, DummyKind::child6, DummyKind::child3}) {
+                Occupant occupant(rest.scene(), seat, {.dummy = kind});
+                occupant.follow(rest.frames());
+                double moved = 0;
+                for (std::size_t body = 0; body < bodyCount; ++body)
+                    moved = std::max(moved, length(occupant.frames().back().bodies[body].position - occupant.frames().front().bodies[body].position));
+                // The legs of a child hang and swing a little.
+                suite.check(moved < (kind == DummyKind::adult ? 0.04 : 0.06), std::format("the {} dummy settles in seat {} (moved {:.3f} m)", name(kind), seat, moved));
+                suite.check(occupant.injuries().headPeak < 4.0, std::format("without a load on its head (peak {:.1f} g)", occupant.injuries().headPeak));
+                suite.check((occupant.frames().front().deviceHalf[0].x > 0) == (kind != DummyKind::adult), "a child sits on a cushion of its own");
+                suite.check((occupant.frames().front().deviceHalf[1].x > 0) == (kind == DummyKind::child3), "and the youngest in a shell");
+            }
+        // A child is smaller: its head is lower than that of an adult in the same seat.
+        const Occupant adult(rest.scene(), 2, {}), small(rest.scene(), 2, {.dummy = DummyKind::child6}), smallest(rest.scene(), 2, {.dummy = DummyKind::child3});
+        const auto headOf = [](const Occupant& occupant) { return occupant.frames().front().bodies[static_cast<std::size_t>(BodyPart::head)].position.z; };
+        suite.check(headOf(adult) > headOf(small) + 0.08 && headOf(small) > headOf(smallest), "an adult sits taller than a child of six on its booster, itself taller than a child of three");
+        suite.check(Occupant(rest.scene(), 0, {.dummy = DummyKind::child3}).setup().dummy == DummyKind::adult, "the driver is an adult");
+        suite.check(!Occupant(rest.scene(), 2, {}).setup().airbag && Occupant(rest.scene(), 1, {}).setup().airbag, "only the front seats have a frontal airbag");
+
+        // In a frontal impact at 50 km/h, restrained children behind stay under their limits; loose, they do not.
+        const Simulation impact = run(scenarioPreset(ScenarioKind::fullWidthFrontal));
+        for (const auto& [seat, kind] : {std::pair{2uz, DummyKind::child6}, std::pair{3uz, DummyKind::child3}}) {
+            const DummyLimits limit = injuryLimits(kind);
+            const Injuries held = injuriesOf(impact, seat, {.dummy = kind});
+            const Injuries loose = injuriesOf(impact, seat, {.belted = false, .dummy = kind});
+            suite.within(held.hic15, 20.0, limit.hic15, std::format("HIC15 of the restrained {}", name(kind)));
+            suite.within(held.chestClip, 15.0, limit.chestClip, "its chest acceleration, g");
+            suite.within(held.chestDeflection, 0.005, limit.chestDeflection, "its chest deflection, m");
+            suite.check(held.neckInjury < limit.neckInjury, std::format("its Nij ({:.2f})", held.neckInjury));
+            suite.check(held.shoulderBeltPeak > 500, std::format("its belt or harness carries it ({:.1f} kN)", held.shoulderBeltPeak / 1000));
+            suite.check(loose.hic15 > held.hic15 * 2 && loose.hic15 > limit.hic15, std::format("loose, its head hits the seat in front (HIC15 {:.0f} against {:.0f})", loose.hic15, held.hic15));
+            suite.check(loose.combinedRisk > held.combinedRisk, "and its risk is higher");
+        }
+        // An adult behind is held by the belt alone.
+        const Injuries rearAdult = injuriesOf(impact, 2, {});
+        suite.within(rearAdult.hic15, 20.0, InjuryLimits::hic15, "HIC15 of a belted adult behind");
+        suite.check(rearAdult.airbagPeak == 0, "without an airbag");
+    });
+
     suite.test("injury risk grows with the criterion", [&] {
         suite.check(chestInjuryRisk(0.020) < chestInjuryRisk(0.040) && chestInjuryRisk(0.040) < chestInjuryRisk(0.063), "chest");
         suite.within(chestInjuryRisk(0.063), 0.2, 0.7, "chest risk at the limit");

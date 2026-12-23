@@ -86,11 +86,12 @@ struct Run {
         try {
             std::vector<Occupant> occupants;
             std::vector<std::string> seats;
-            const std::array setups{scenario.driver, scenario.passenger};
+            const auto setups = seating(scenario);
+            occupants.reserve(setups.size());
             for (std::size_t seat = 0; seat < setups.size(); ++seat)
-                if (setups[seat].present && seat < simulation->scene().vehicle.seats.size()) {
-                    occupants.emplace_back(simulation->scene(), seat, setups[seat]);
-                    seats.emplace_back(seat == 0 ? "driver" : "passenger");
+                if (setups[seat].setup.present && seat < simulation->scene().vehicle.seats.size()) {
+                    occupants.emplace_back(simulation->scene(), seat, setups[seat].setup);
+                    seats.emplace_back(setups[seat].seat);
                 }
             std::size_t copied = 0;
             bool more = true;
@@ -343,6 +344,9 @@ std::string Backend::catalogue() const {
         }
         json += ']';
     }
+    json += "],\"dummies\":[";
+    for (int i = 0; i < dummyKindCount; ++i)
+        json += std::format("{}{}", i ? "," : "", jsonText(name(static_cast<DummyKind>(i))));
     json += std::format("],\"limits\":{{\"hic15\":{},\"chestClip\":{},\"chestDeflection\":{},\"femur\":{},\"neckInjury\":{}}}}}", number(InjuryLimits::hic15),
                         number(InjuryLimits::chestClip), number(InjuryLimits::chestDeflection * 1000), number(InjuryLimits::femur / 1000),
                         number(InjuryLimits::neckInjury));
@@ -359,7 +363,13 @@ void Backend::run(const std::vector<double>& parameters) {
     scenario.duration = bounded(at(5, scenario.duration), 0.02, 0.3, scenario.duration);
     scenario.meshSize = bounded(at(6, 0.10), 0.06, 0.25, 0.10);
     scenario.driver = {.present = at(7, 1) > 0.5, .belted = at(8, 1) > 0.5, .airbag = at(9, 1) > 0.5, .sideAirbag = at(9, 1) > 0.5};
-    scenario.passenger = {.present = at(10, 0) > 0.5, .belted = at(11, 1) > 0.5, .airbag = at(12, 1) > 0.5, .sideAirbag = at(12, 1) > 0.5};
+    scenario.passenger = {.present = at(10, 0) > 0.5, .belted = at(11, 1) > 0.5, .airbag = at(12, 1) > 0.5, .sideAirbag = at(12, 1) > 0.5,
+                          .dummy = kindOf<DummyKind>(at(15, 0), dummyKindCount)};
+    // The curtain over a rear window goes with the airbags of the seat in front of it.
+    scenario.rearLeft = {.present = at(16, 0) > 0.5, .belted = at(17, 1) > 0.5, .airbag = false, .sideAirbag = at(9, 1) > 0.5,
+                         .dummy = kindOf<DummyKind>(at(18, 1), dummyKindCount)};
+    scenario.rearRight = {.present = at(19, 0) > 0.5, .belted = at(20, 1) > 0.5, .airbag = false, .sideAirbag = at(12, 1) > 0.5,
+                          .dummy = kindOf<DummyKind>(at(21, 2), dummyKindCount)};
 
     scenario.opponent = kindOf<VehicleKind>(at(13, 1), 4);
     scenario.opponentSpeed = kilometresPerHour(bounded(at(14, scenario.opponentSpeed * 3.6), 0, 130, 50));
@@ -408,10 +418,11 @@ std::string Backend::status() const {
         json += std::format(",\"generation\":{},\"state\":{},\"progress\":{},\"frames\":{},\"computed\":{},\"duration\":{},\"error\":{}", run->generation,
                             jsonText(!p.error.empty() ? "failed" : p.diverged ? "diverged" : p.finished ? "done" : "running"), number(p.progress),
                             p.frames.size(), number(p.frames.empty() ? 0.0 : p.frames.back()->time), number(s.duration), jsonText(p.error));
-        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
+        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
                             static_cast<int>(s.solver), number(s.speed * 3.6), number(s.overlap), number(s.duration), number(s.meshSize), s.driver.present ? 1 : 0,
                             s.driver.belted ? 1 : 0, s.driver.airbag ? 1 : 0, s.passenger.present ? 1 : 0, s.passenger.belted ? 1 : 0, s.passenger.airbag ? 1 : 0, static_cast<int>(s.opponent),
-                            number(s.opponentSpeed * 3.6));
+                            number(s.opponentSpeed * 3.6), static_cast<int>(s.passenger.dummy), s.rearLeft.present ? 1 : 0, s.rearLeft.belted ? 1 : 0,
+                            static_cast<int>(s.rearLeft.dummy), s.rearRight.present ? 1 : 0, s.rearRight.belted ? 1 : 0, static_cast<int>(s.rearRight.dummy));
         if (run->simulation) {
             const Mesh& mesh = run->simulation->scene().vehicle.mesh;
             json += std::format(",\"nodes\":{},\"triangles\":{},\"links\":{}", mesh.nodes.size(), mesh.triangles.size(), mesh.links.size());
@@ -464,6 +475,10 @@ std::string Backend::results() const {
         };
         json += std::format("{}{{\"seat\":{},\"belted\":{},\"airbag\":{},\"fireTime\":{},\"period\":{}", i ? "," : "", jsonText(o.seat), o.setup.belted, o.setup.airbag,
                             number(o.fireTime), number(h.period * static_cast<double>(seriesStep(h.size(), points))));
+        // The limits are those of the dummy in the seat; the standard sets none for the femurs of a child.
+        const DummyLimits limit = injuryLimits(o.setup.dummy);
+        json += std::format(",\"dummy\":{},\"limits\":{{\"hic15\":{},\"chestClip\":{},\"chestDeflection\":{},\"femur\":{},\"neckInjury\":{}}}", jsonText(name(o.setup.dummy)),
+                            number(limit.hic15), number(limit.chestClip), number(limit.chestDeflection * 1000), number(limit.femur / 1000), number(limit.neckInjury));
         json += std::format(",\"injuries\":{{\"hic15\":{},\"hicStart\":{},\"hicEnd\":{},\"headPeak\":{},\"chestClip\":{},\"chestDeflection\":{},\"femurLeft\":{},"
                             "\"femurRight\":{},\"neckInjury\":{},\"neckTension\":{},\"shoulderBeltPeak\":{},\"headRisk\":{},\"chestRisk\":{},\"neckRisk\":{},"
                             "\"femurRisk\":{},\"combinedRisk\":{},\"airbagPeak\":{},\"ejection\":{},\"ejectionEnd\":{}}}",

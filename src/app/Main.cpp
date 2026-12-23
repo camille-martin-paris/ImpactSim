@@ -40,7 +40,8 @@ int usage() {
     std::println("render: --png <file> [--time <s>] [--mode wireframe|hiddenLine|shaded|plasticStrain|stress|deformation|xray|realistic]");
     std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>] [--no-obstacle]");
     std::println("        [--sequence <n>]   n pictures from the start to --time, numbered");
-    std::println("  --unbelted  --no-airbag (frontal and side)  --no-side-airbag  --passenger  --no-passenger");
+    std::println("  --unbelted  --no-airbag (frontal and side)  --no-side-airbag  --no-passenger");
+    std::println("  --passenger [DUMMY]  --rear-left [DUMMY]  --rear-right [DUMMY]   seats taken; DUMMY is adult, child6 (on a booster) or child3 (in a child seat)");
     return 2;
 }
 
@@ -68,6 +69,7 @@ int main(int argc, char** argv) {
     if ((arguments[0] != "model" && arguments[0] != "run" && arguments[0] != "render"))
         return usage();
     Scenario scenario = scenarioPreset(ScenarioKind::fullWidthFrontal);
+    const std::array everySeat{&scenario.driver, &scenario.passenger, &scenario.rearLeft, &scenario.rearRight};
     std::string objPath, csvPath, dummyPath, injuryPath, pngPath;
     RenderOptions view;
     double viewTime = 0.06;
@@ -139,15 +141,26 @@ int main(int argc, char** argv) {
         } else if (arguments[i] == "--dummies") {
             dummyPath = value();
         } else if (arguments[i] == "--unbelted") {
-            scenario.driver.belted = scenario.passenger.belted = false;
+            for (OccupantSetup* setup : everySeat)
+                setup->belted = false;
         } else if (arguments[i] == "--no-side-airbag") {
-            scenario.driver.sideAirbag = scenario.passenger.sideAirbag = false;
+            for (OccupantSetup* setup : everySeat)
+                setup->sideAirbag = false;
         } else if (arguments[i] == "--no-airbag") {
-            scenario.driver.airbag = scenario.passenger.airbag = scenario.driver.sideAirbag = scenario.passenger.sideAirbag = false;
+            for (OccupantSetup* setup : everySeat)
+                setup->airbag = setup->sideAirbag = false;
         } else if (arguments[i] == "--no-passenger") {
             scenario.passenger.present = false;
-        } else if (arguments[i] == "--passenger") {
-            scenario.passenger.present = true;
+        } else if (arguments[i] == "--passenger" || arguments[i] == "--rear-left" || arguments[i] == "--rear-right") {
+            // A seat is taken by an adult, unless the name of a child dummy follows.
+            OccupantSetup& setup = arguments[i] == "--passenger" ? scenario.passenger : arguments[i] == "--rear-left" ? scenario.rearLeft : scenario.rearRight;
+            setup.present = true;
+            if (i + 1 < arguments.size() && !arguments[i + 1].starts_with("--")) {
+                const auto dummy = parseKind<DummyKind>(arguments[++i], dummyKindCount);
+                if (!dummy)
+                    return usage();
+                setup.dummy = *dummy;
+            }
         } else if (arguments[i] == "--csv") {
             csvPath = value();
         } else if (arguments[i] == "--obj") {
@@ -188,10 +201,10 @@ int main(int argc, char** argv) {
             ;
         const std::vector<Frame>& frames = simulation.frames();
         std::vector<Occupant> dummies;
-        const std::array setups{scenario.driver, scenario.passenger};
+        const auto setups = seating(scenario);
         for (std::size_t seat = 0; seat < setups.size(); ++seat)
-            if (setups[seat].present) {
-                dummies.emplace_back(simulation.scene(), seat, setups[seat]);
+            if (setups[seat].setup.present && seat < simulation.scene().vehicle.seats.size()) {
+                dummies.emplace_back(simulation.scene(), seat, setups[seat].setup);
                 dummies.back().follow(frames, simulation.glazing().broken);
                 for (const GlassStrike& strike : dummies.back().strikes())
                     simulation.strike(strike.pane, strike.time, strike.where, strike.through);
@@ -255,25 +268,32 @@ int main(int argc, char** argv) {
                          toKilometresPerHour(scenario.opponentSpeed), toKilometresPerHour(summary.opponentVelocityChange), summary.opponentPeakDeceleration,
                          summary.opponentCrush * 1000, summary.momentumError * 100);
         std::vector<Occupant> occupants;
-        const std::array setups{scenario.driver, scenario.passenger};
+        const auto setups = seating(scenario);
+        occupants.reserve(setups.size());
         for (std::size_t seat = 0; seat < setups.size(); ++seat)
-            if (setups[seat].present) {
-                Occupant& occupant = occupants.emplace_back(simulation.scene(), seat, setups[seat]);
+            if (setups[seat].setup.present && seat < simulation.scene().vehicle.seats.size()) {
+                Occupant& occupant = occupants.emplace_back(simulation.scene(), seat, setups[seat].setup);
+                const OccupantSetup& fitted = occupant.setup();
+                const DummyLimits limit = occupant.limits();
                 occupant.follow(simulation.frames(), simulation.glazing().broken);
                 for (const GlassStrike& strike : occupant.strikes()) {
                     simulation.strike(strike.pane, strike.time, strike.where, strike.through);
-                    std::println("{}: {} the {} at {:.0f} ms", seat == 0 ? "driver" : "passenger", strike.through ? "goes through" : "breaks",
+                    std::println("{}: {} the {} at {:.0f} ms", setups[seat].seat, strike.through ? "goes through" : "breaks",
                                  name(simulation.scene().vehicle.panes[strike.pane].kind), strike.time * 1000);
                 }
                 const Injuries injuries = occupant.injuries();
-                std::println("{} ({}{}): HIC15 {:.0f}, chest {:.1f} g over 3 ms, chest deflection {:.0f} mm, femurs {:.1f} / {:.1f} kN, Nij {:.2f}, belt {:.1f} kN",
-                             seat == 0 ? "driver" : "passenger", setups[seat].belted ? "belted" : "unbelted", setups[seat].airbag ? ", airbag" : "",
-                             injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
+                const std::string_view dummy = fitted.dummy == DummyKind::adult ? "" : fitted.dummy == DummyKind::child6 ? "child of 6 on a booster, " : "child of 3 in a child seat, ";
+                std::println("{} ({}{}{}): HIC15 {:.0f}, chest {:.1f} g over 3 ms, chest deflection {:.0f} mm, femurs {:.1f} / {:.1f} kN, Nij {:.2f}, belt {:.1f} kN",
+                             setups[seat].seat, dummy, fitted.belted ? (fitted.dummy == DummyKind::child3 ? "harnessed" : "belted") : (fitted.dummy == DummyKind::child3 ? "unharnessed" : "unbelted"),
+                             fitted.airbag ? ", airbag" : "", injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
                              injuries.neckInjury, injuries.shoulderBeltPeak / 1000);
                 std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms, airbag up to {:.0f} kPa above the atmosphere",
                              injuries.hicStart * 1000, injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000, injuries.airbagPeak / 1000);
                 std::println("  risk: head {:.1f} %, chest {:.1f} %, neck {:.1f} %, femur {:.1f} %, combined {:.1f} %", injuries.headRisk * 100,
                              injuries.chestRisk * 100, injuries.neckRisk * 100, injuries.femurRisk * 100, injuries.combinedRisk * 100);
+                if (fitted.dummy != DummyKind::adult)
+                    std::println("  limits for this dummy: HIC15 {:.0f}, chest {:.0f} g, chest deflection {:.0f} mm, Nij {:.1f}", limit.hic15, limit.chestClip,
+                                 limit.chestDeflection * 1000, limit.neckInjury);
                 if (injuries.ejection > 0.005)
                     std::println("  ejection: up to {:.0f} % of the dummy outside the vehicle, {:.0f} % at the end ({})", injuries.ejection * 100,
                                  injuries.ejectionEnd * 100, injuries.ejection > 0.995 ? "complete" : "partial");
