@@ -50,7 +50,7 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
       - name: The renderer drew, on the software driver
-        run: build/bin/render_tests | grep "render: drawing on"
+        run: build/bin/render_tests | grep 'render[:] drawing on'
       - name: Cache statistics
         if: always()
         run: cppmcache -s || true
