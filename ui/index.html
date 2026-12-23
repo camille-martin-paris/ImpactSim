@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>ImpactSim</title>
+<link rel="stylesheet" href="style.css">
+<script src="/WebFront.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="stage" aria-label="ImpactSim">
+  <canvas id="view" tabindex="0" aria-label="Vue 3D"></canvas>
+  <div id="veil" class="veil"><div class="spinner" aria-hidden="true"></div><p id="veil-text"></p></div>
+
+  <header class="bar glass" id="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 21h3.2a3.4 3.4 0 0 1 6.6 0h6.4a3.4 3.4 0 0 1 6.6 0H29v-4.2c0-1.2-.8-2.2-2-2.5l-4.6-1.1-3-4a3 3 0 0 0-2.4-1.2H9.6c-1 0-2 .5-2.5 1.4L5 13l-1.2.4A1.2 1.2 0 0 0 3 14.5z" fill="currentColor"/><path d="M27 3v9M23.5 5.5l7 4M30.500 5.5l-7 4" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <strong>ImpactSim</strong>
+    </div>
+    <div class="headline" id="headline"></div>
+    <div class="spacer"></div>
+    <div class="chip" id="state-chip" role="status"><span class="dot"></span><span id="state-text"></span><span class="meter"><i id="state-meter"></i></span></div>
+    <button class="icon" id="toggle-setup" data-tip="panel.setup" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+    <button class="icon" id="toggle-results" data-tip="panel.results" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-7"/></svg></button>
+    <button class="icon" id="toggle-theme" data-tip="theme"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.500 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+    <button class="text" id="toggle-language" data-tip="language">FR</button>
+    <button class="icon" id="toggle-fullscreen" data-tip="fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </header>
+
+  <aside class="panel glass" id="setup" aria-labelledby="setup-title">
+    <h2 id="setup-title" data-t="setup.title"></h2>
+    <div class="scroll">
+      <section>
+        <h3 data-t="setup.scenario"></h3>
+        <div class="cards" id="scenarios" role="radiogroup"></div>
+      </section>
+      <section>
+        <h3 data-t="setup.vehicle"></h3>
+        <div class="segmented" id="vehicles" role="radiogroup"></div>
+        <p class="hint" id="vehicle-hint"></p>
+      </section>
+      <section>
+        <h3 data-t="setup.solver"></h3>
+        <div class="list" id="solvers" role="radiogroup"></div>
+      </section>
+      <section>
+        <h3 data-t="setup.conditions"></h3>
+        <label class="slider"><span data-t="setup.speed"></span><output id="speed-out"></output><input type="range" id="speed" min="10" max="120" step="1"></label>
+        <label class="slider"><span data-t="setup.overlap"></span><output id="overlap-out"></output><input type="range" id="overlap" min="10" max="100" step="5"></label>
+        <label class="slider"><span data-t="setup.duration"></span><output id="duration-out"></output><input type="range" id="duration" min="60" max="250" step="10"></label>
+        <label class="slider"><span data-t="setup.mesh"></span><output id="mesh-out"></output><input type="range" id="mesh" min="60" max="200" step="10"></label>
+      </section>
+      <section>
+        <h3 data-t="setup.occupants"></h3>
+        <div class="occupant" data-seat="driver">
+          <label class="switch"><input type="checkbox" id="driver-present"><i></i><span data-t="seat.driver"></span></label>
+          <label class="pill"><input type="checkbox" id="driver-belt"><span data-t="setup.belt"></span></label>
+          <label class="pill"><input type="checkbox" id="driver-airbag"><span data-t="setup.airbag"></span></label>
+        </div>
+        <div class="occupant" data-seat="passenger">
+          <label class="switch"><input type="checkbox" id="passenger-present"><i></i><span data-t="seat.passenger"></span></label>
+          <label class="pill"><input type="checkbox" id="passenger-belt"><span data-t="setup.belt"></span></label>
+          <label class="pill"><input type="checkbox" id="passenger-airbag"><span data-t="setup.airbag"></span></label>
+        </div>
+      </section>
+    </div>
+    <button class="primary" id="run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500z" fill="currentColor" stroke="none"/></svg><span data-t="setup.run"></span></button>
+  </aside>
+
+  <aside class="panel glass" id="results" aria-labelledby="results-title">
+    <h2 id="results-title" data-t="results.title"></h2>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="structure" aria-selected="true" data-t="tab.structure"></button>
+      <button role="tab" data-tab="occupants" aria-selected="false" data-t="tab.occupants"></button>
+      <button role="tab" data-tab="energy" aria-selected="false" data-t="tab.energy"></button>
+    </div>
+    <div class="scroll">
+      <div class="tabpage" data-page="structure">
+        <div class="tiles" id="tiles"></div>
+        <div id="charts-structure"></div>
+        <p class="hint" id="run-facts"></p>
+      </div>
+      <div class="tabpage" data-page="occupants" hidden>
+        <div id="occupant-cards"></div>
+        <p class="hint" data-t="occupants.note"></p>
+      </div>
+      <div class="tabpage" data-page="energy" hidden>
+        <div id="charts-energy"></div>
+        <p class="hint" data-t="energy.note"></p>
+      </div>
+    </div>
+  </aside>
+
+  <div class="legend glass" id="legend" hidden>
+    <span id="legend-title"></span>
+    <div class="ramp"><canvas id="legend-ramp" width="16" height="200"></canvas><div class="ticks" id="legend-ticks"></div></div>
+    <select id="scale" data-tip="view.scale"></select>
+  </div>
+
+  <footer class="dock" id="dock">
+    <div class="toolbar glass" id="toolbar">
+      <div class="segmented compact" id="modes" role="radiogroup"></div>
+      <span class="divider"></span>
+      <div class="group" id="cameras"></div>
+      <span class="divider"></span>
+      <div class="group" id="toggles"></div>
+    </div>
+    <div class="timeline glass">
+      <div class="transport">
+        <button class="icon" id="to-start" data-tip="time.start"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z"/></svg></button>
+        <button class="icon" id="step-back" data-tip="time.back"><svg viewBox="0 0 24 24"><path d="M15 5l-8 7 8 7z"/></svg></button>
+        <button class="icon play" id="play" data-tip="time.play"><svg viewBox="0 0 24 24"><path id="play-shape" d="M7 4.500v15l12-7.500z"/></svg></button>
+        <button class="icon" id="step-forward" data-tip="time.forward"><svg viewBox="0 0 24 24"><path d="M9 5l8 7-8 7z"/></svg></button>
+        <button class="icon" id="loop" data-tip="time.loop" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M17 3l3 3-3 3M20 6H8a4 4 0 0 0-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 0 0 4-4v-1"/></svg></button>
+      </div>
+      <div class="track">
+        <canvas id="pulse" aria-hidden="true"></canvas>
+        <input type="range" id="time" min="0" max="140" step="0.1" value="0" aria-label="Temps">
+      </div>
+      <output class="clock" id="clock"></output>
+      <label class="select speed"><span data-t="time.speed"></span><select id="rate"></select></label>
+    </div>
+  </footer>
+  <div class="tooltip" id="tooltip" hidden></div>
+</main>
+</body>
+</html>

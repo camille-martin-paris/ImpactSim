@@ -1,8 +1,38 @@
 # ImpactSim
 
-Simulation open source de chocs de véhicules, en C++23 avec modules.
+Simulation open source de chocs de véhicules, en C++23 avec modules : quatre méthodes de calcul, des mannequins
+articulés, un rendu Vulkan et une interface servie par [WebFront](https://github.com/BareNative/WebFront).
 
-> Le projet se construit par jalons, chacun dans sa demande de fusion. Ce fichier s'étoffe à chaque jalon.
+![L'interface d'ImpactSim : choc frontal décalé d'un SUV, mannequins et critères lésionnels](docs/interface.jpg)
+
+> **Outil pédagogique.** Les modèles sont simplifiés et n'ont été validés contre aucun essai réel. Les résultats donnent
+> des ordres de grandeur et des tendances ; ils ne doivent servir à aucune décision de conception ou de sécurité.
+
+## Utiliser
+
+```sh
+build/release/bin/impactsim            # l'interface, dans le navigateur du système
+build/release/bin/impactsim run --scenario offsetDeformable --solver finiteElement --csv mesures.csv
+build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
+```
+
+Dans l'interface :
+
+- **Essai** : six configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
+  recouvrement, poteau frontal, poteau latéral, mur oblique), quatre véhicules, quatre méthodes de calcul, vitesse,
+  recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
+- **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
+  décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
+  Début et Fin au clavier.
+- **Vues** : fil de fer, lignes cachées, ombré, déformation plastique, contrainte de von Mises, déplacement, rayons X,
+  réaliste (touches 1 à 8). Glisser pour tourner, Maj ou bouton droit pour déplacer, molette ou pincement pour
+  approcher.
+- **Résultats** : mesures de l'essai, courbes synchronisées avec le curseur (un clic y déplace le temps), bilan
+  d'énergie, critères lésionnels de chaque mannequin face à leurs limites.
+
+L'interface est en français et en anglais, en thème sombre ou clair, et se replie en panneaux superposés sur un écran
+étroit. Les images sont dessinées par le moteur et envoyées en JPEG ; leur définition baisse pendant un mouvement quand la
+machine dessine lentement (pilote logiciel) et remonte à l'arrêt.
 
 ## Construire
 
@@ -29,7 +59,8 @@ vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
 | `src/occupant` | module `impactsim.occupant` : mannequins articulés, ceintures, airbags, critères lésionnels |
 | `src/render` | module `impactsim.render` : rendu Vulkan hors écran, huit vues |
 | `shaders` | sources GLSL ; le SPIR-V compilé est versionné (`src/render/Shaders.inc`) |
-| `src/app` | l'exécutable `impactsim` |
+| `src/app` | l'exécutable `impactsim` : ligne de commande, moteur de l'interface (`Backend`), hôte WebFront (`Host.cpp`) |
+| `ui` | l'interface : HTML, CSS et JavaScript sans dépendance ni étape de construction, embarqués dans l'exécutable |
 | `tests` | suites de tests, sans bibliothèque tierce |
 | `cmake` | `import std;`, cache de compilation, avertissements |
 
@@ -94,6 +125,30 @@ build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mod
 ```
 
 Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
+
+## Interface
+
+L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans le navigateur du système (`--no-browser` pour
+ne pas l'ouvrir, `--port <n>` pour choisir le port). La page ne calcule rien : elle choisit l'essai, tient l'horloge de la
+lecture et demande une image à la fois par le pont de WebFront (`view.render`), ce qui règle le débit sur ce que la
+machine sait dessiner. Le calcul tourne sur un fil d'exécution, le rendu sur un autre ; les images entre deux instants
+enregistrés (un par milliseconde) sont interpolées.
+
+`Host.cpp` est la seule unité qui inclut WebFront ; elle est compilée sans les modules et voit le moteur par un en-tête
+ordinaire, `Backend.hpp`. Pour travailler sur l'interface sans recompiler : `impactsim ui --ui ui` sert les fichiers du
+répertoire `ui` devant ceux qui sont embarqués.
+
+## Limites connues
+
+- Aucun modèle n'est recalé sur un essai : géométries génériques, matériaux nominaux, pas de points de soudure ni de
+  rupture des assemblages.
+- Pour garder un pas de temps raisonnable, les solveurs explicites alourdissent les plus petits éléments ; la part de
+  masse ajoutée est affichée avec les résultats.
+- Les mannequins suivent l'habitacle sans agir sur lui. L'enfoncement thoracique est estimé à partir des efforts, non
+  mesuré sur une cage déformable. Les critères sont ceux d'un choc frontal : en choc latéral ils ne sont pas pertinents.
+- L'intrusion en choc latéral contre poteau est probablement surestimée.
+- Sous Windows et macOS, l'intégration continue compile et teste le calcul, mais n'exécute pas le rendu (pas de pilote
+  Vulkan sur ses machines) ; le rendu est exercé sous Linux avec le pilote logiciel lavapipe.
 
 ## Licence
 
