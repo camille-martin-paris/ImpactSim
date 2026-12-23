@@ -9,6 +9,11 @@ import impactsim.render;
 
 using namespace impactsim;
 
+// The interface, served by app/Host.cpp (declared in app/Backend.hpp, which this unit of modules does not include).
+namespace impactsim::app {
+int serve(const std::string& port, bool openBrowser, const std::string& interfaceDirectory);
+}
+
 namespace {
 
 template <typename Kind>
@@ -20,7 +25,8 @@ std::optional<Kind> parseKind(std::string_view text, int count) {
 }
 
 int usage() {
-    std::println("usage: impactsim model|run|render [options]");
+    std::println("usage: impactsim [ui] [--port <n>] [--no-browser] [--ui <directory>]    the interface, in the browser");
+    std::println("       impactsim model|run|render [options]");
     std::println("  --vehicle cityCar|sedan|suv|van");
     std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
@@ -39,7 +45,22 @@ int usage() {
 
 int main(int argc, char** argv) {
     const std::vector<std::string_view> arguments(argv + 1, argv + argc);
-    if (arguments.empty() || (arguments[0] != "model" && arguments[0] != "run" && arguments[0] != "render"))
+    if (arguments.empty() || arguments[0] == "ui") {
+        std::string port, directory;
+        bool browser = true;
+        for (std::size_t i = 1; i < arguments.size(); ++i) {
+            if (arguments[i] == "--port" && i + 1 < arguments.size())
+                port = arguments[++i];
+            else if (arguments[i] == "--ui" && i + 1 < arguments.size())
+                directory = arguments[++i];
+            else if (arguments[i] == "--no-browser")
+                browser = false;
+            else
+                return usage();
+        }
+        return app::serve(port, browser, directory);
+    }
+    if ((arguments[0] != "model" && arguments[0] != "run" && arguments[0] != "render"))
         return usage();
     Scenario scenario = scenarioPreset(ScenarioKind::fullWidthFrontal);
     std::string objPath, csvPath, dummyPath, injuryPath, pngPath;
@@ -154,7 +175,7 @@ int main(int argc, char** argv) {
         const auto started = std::chrono::steady_clock::now();
         const Image image = renderer->draw({&simulation.scene(), &frame, simulation.triangleFailure(), occupants}, view);
         const double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        const std::vector<std::uint8_t> png = encodePng(image);
+        const std::vector<std::uint8_t> png = pngPath.ends_with(".jpg") ? encodeJpeg(image, 85) : encodePng(image);
         if (image.empty() || !writeFile(pngPath, png)) {
             std::println(std::cerr, "cannot write {}", pngPath);
             return 1;
