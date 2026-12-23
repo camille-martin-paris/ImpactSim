@@ -87,6 +87,7 @@ struct Mesh {
     [[nodiscard]] std::pair<Vec3, Vec3> bounds() const;
     /// Rotates about the vertical axis through the origin, then translates.
     void place(double yaw, const Vec3& translation);
+    void place(const Quat& rotation, const Vec3& translation);
 };
 
 /// The mesh as a Wavefront OBJ text, one group per part, with `positions` in place of the reference positions when given.
@@ -168,7 +169,8 @@ enum class ObstacleKind : int {
     rigidWall = 0,          ///< full-width rigid barrier
     deformableBarrier = 1,  ///< offset deformable barrier: crushable aluminium honeycomb on a rigid block
     rigidBarrier = 2,       ///< narrow rigid barrier with a rounded edge, for small overlaps
-    pole = 3                ///< rigid vertical pole
+    pole = 3,               ///< rigid vertical pole
+    surface = 4             ///< the rigid surface where two vehicles meet, halfway between their two fronts
 };
 
 /// A fixed obstacle. A box is centred at `centre` with its faces turned by `yaw` about Z; a pole is a vertical cylinder.
@@ -180,7 +182,12 @@ struct Obstacle {
     double radius = 0.127;          ///< of a pole, or of the rounded edges of a box
     double crushStrength = 0.342e6; ///< plateau pressure of a deformable face, Pa
     double crushDepth = 0.45;       ///< thickness of the deformable layer in front of the rigid block
-    std::uint32_t gridY = 16, gridZ = 10;  ///< cells of the deformable face
+    std::uint32_t gridY = 16, gridZ = 10;  ///< cells of the deformable face; points of a surface
+    /// For a surface: x of the surface at the points of a grid over y and z, row after row from the lowest, and not a
+    /// number where there is none; the solid is beyond it, towards +X. `centre` and `halfExtent` bound it.
+    std::vector<float> surface;
+    std::vector<float> inset;  ///< for a surface: at each point, how far the edge of the surface is, m
+    double standoff = 0;       ///< for a surface: the gap left along X, on either side, where the two vehicles are nearest
 
     /// Signed distance from `p` to the rigid surface (negative inside) and the outward normal there.
     [[nodiscard]] std::pair<double, Vec3> distance(const Vec3& p) const;
@@ -243,6 +250,11 @@ struct Scenario {
     double meshSize = 0.10;                ///< m
     VehicleKind opponent = VehicleKind::sedan;     ///< the other vehicle of a vehicle-to-vehicle impact
     double opponentSpeed = kilometresPerHour(50);  ///< m/s, towards the first vehicle
+    /// The attitude of each vehicle when it meets the obstacle, rad. Its azimuth turns it about the vertical away from the
+    /// direction it travels in, nose to the left when positive. Its elevation lifts its nose (positive) about the rear
+    /// wheels, or drops it (negative) about the front ones, as under braking. The velocity stays horizontal.
+    double azimuth = 0, elevation = 0;
+    double opponentAzimuth = 0, opponentElevation = 0;
     OccupantSetup driver{};
     OccupantSetup passenger{.present = false};
     OccupantSetup rearLeft{.present = false}, rearRight{.present = false};
@@ -258,12 +270,14 @@ struct Seating {
 /// The standard conditions of a test configuration: speed, overlap and duration.
 Scenario scenarioPreset(ScenarioKind kind);
 
-/// The other vehicle of a vehicle-to-vehicle impact. The two vehicles face each other along X and meet on a plane normal to
-/// X, which each of them sees as a barrier. The opponent is computed in a frame of its own, turned half a turn about the
-/// vertical, in which it too travels along +X.
+/// The other vehicle of a vehicle-to-vehicle impact. The two vehicles travel towards each other along X and meet on a rigid
+/// surface that lies halfway between their two fronts, which each of them sees as an obstacle: a plane when the fronts
+/// mirror each other, a ramp over the lower one when a nose is raised. The opponent is computed in a frame of its own,
+/// turned half a turn about the vertical, in which it too travels along +X.
 struct Opponent {
     Vehicle vehicle;    ///< in its own frame
-    Obstacle obstacle;  ///< the plane where the vehicles meet, in that frame
+    Obstacle obstacle;  ///< the surface where the vehicles meet, in that frame
+    double facing = 1;  ///< share of its frontal outline that faces the first vehicle
     Mesh first;         ///< the mesh of the first vehicle alone
     double speed = 0;   ///< m/s, towards the first vehicle
     double lateral = 0; ///< y of its centreline in the world
@@ -281,12 +295,14 @@ struct Scene {
     Vehicle vehicle;
     Obstacle obstacle;
     double vehicleYaw = 0;
+    Quat attitude{1, 0, 0, 0};  ///< of the vehicle in the world before the impact: its yaw, then its elevation
+    double facing = 1;   ///< with an opponent, share of the frontal outline of the vehicle that faces it
     Vec3 vehicleOrigin;  ///< where the build frame of the vehicle is in the world
     Vec3 velocity;       ///< initial velocity of the vehicle
     std::optional<Opponent> opponent;
 
     /// A point of the vehicle's build frame, in the world before the impact.
-    [[nodiscard]] Vec3 toWorld(const Vec3& local) const { return Quat::fromAxisAngle({0, 0, 1}, vehicleYaw).rotate(local) + vehicleOrigin; }
+    [[nodiscard]] Vec3 toWorld(const Vec3& local) const { return attitude.rotate(local) + vehicleOrigin; }
 };
 
 Scene buildScene(const Scenario& scenario);

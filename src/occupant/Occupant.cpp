@@ -236,7 +236,8 @@ struct Occupant::State {
     Vec3 seatPoint;                ///< the hip point of the seat; `hPoint` is that of the dummy
     std::array<Pose, 2> device;    ///< the booster or the child seat, in the frame of the cell: its cushion, its back
     std::array<Vec3, 2> deviceHalf{};
-    double frontTop = 0;           ///< height up to which something stands in front of the torso: dashboard, back of a seat
+    double frontTop = 0;           ///< height above the hip point of the seat up to which something stands in front of the torso
+    Vec3 upward{0, 0, 1};          ///< the vertical of the vehicle
     double cushionReach = 0.40;    ///< how far the cushion goes in front of the hip point, m
     // A smaller body is softer, gives way under less, and needs less to be slowed.
     double softStiffness = 1, softPlateau = 1, softDamping = 1;
@@ -290,10 +291,12 @@ struct Occupant::State {
 
     void pose(const Scene& scene, std::size_t seatIndex) {
         using enum BodyPart;
-        const Quat yaw = Quat::fromAxisAngle({0, 0, 1}, scene.vehicleYaw);
+        // The axes of the vehicle as it stands: turned, and with its nose lifted or dropped.
+        const Quat yaw = scene.attitude;
         forward = yaw.rotate({1, 0, 0});
         left = yaw.rotate({0, 1, 0});
-        const Vec3 up{0, 0, 1};
+        upward = yaw.rotate({0, 0, 1});
+        const Vec3 up = upward;
         dummy = setup.dummy;
         build = buildOf(dummy);
         sized = everyShape[static_cast<std::size_t>(dummy)];
@@ -392,7 +395,7 @@ struct Occupant::State {
 
         roof = {local({seat.hPoint.x, seat.hPoint.y, spec.height - 0.05}), up * -1.0};
         // In front of a rear seat stands the back of a front seat, up to its head restraint.
-        frontTop = seat.row == 0 ? windscreen.point.z + 0.08 : seatPoint.z + 0.72;
+        frontTop = seat.row == 0 ? dot(windscreen.point - seatPoint, up) + 0.08 : 0.72;
         // The openings beside and in front of the seat.
         const auto opening = [&](PaneKind kind) {
             Opening result;
@@ -722,8 +725,8 @@ struct Occupant::State {
         } else {
             // The dashboard ends at the base of the windscreen: above it there is only glass.
             for (const auto& [part, radius] : {std::pair{upperTorso, r(upperTorso, 0.13)}, std::pair{head, r(head, 0.095)}}) {
-                const double height = motion.initial(body(part).x).z;
-                if (height > seatPoint.z + 0.20 && height < frontTop)
+                const double height = dot(motion.initial(body(part).x) - seatPoint, upward);
+                if (height > 0.20 && height < frontTop)
                     planeContact(motion, body(part), {}, radius, dash, rear ? 60e3 : 100e3, rear ? 3500 : 5000, 300, 0.3);
             }
         }

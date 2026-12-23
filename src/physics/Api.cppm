@@ -39,6 +39,9 @@ struct SolverOptions {
     /// For the lumped-parameter model: the direction of travel is +X, and this fraction of the front structure is engaged.
     double engagement = 1.0;
     bool sideImpact = false;
+    /// For the lumped-parameter model: the vehicle is not square to its travel, and each of its columns along X is crushed
+    /// from the moment the obstacle reaches it.
+    bool columns = false;
     const VehicleSpec* vehicle = nullptr;
 };
 

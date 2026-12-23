@@ -371,6 +371,11 @@ void Backend::run(const std::vector<double>& parameters) {
     scenario.rearRight = {.present = at(19, 0) > 0.5, .belted = at(20, 1) > 0.5, .airbag = false, .sideAirbag = at(12, 1) > 0.5,
                           .dummy = kindOf<DummyKind>(at(21, 2), dummyKindCount)};
 
+    // The attitude of each vehicle, in degrees.
+    scenario.azimuth = degrees(bounded(at(22, 0), -45, 45, 0));
+    scenario.elevation = degrees(bounded(at(23, 0), -10, 15, 0));
+    scenario.opponentAzimuth = degrees(bounded(at(24, 0), -45, 45, 0));
+    scenario.opponentElevation = degrees(bounded(at(25, 0), -10, 15, 0));
     scenario.opponent = kindOf<VehicleKind>(at(13, 1), 4);
     scenario.opponentSpeed = kilometresPerHour(bounded(at(14, scenario.opponentSpeed * 3.6), 0, 130, 50));
 
@@ -418,11 +423,13 @@ std::string Backend::status() const {
         json += std::format(",\"generation\":{},\"state\":{},\"progress\":{},\"frames\":{},\"computed\":{},\"duration\":{},\"error\":{}", run->generation,
                             jsonText(!p.error.empty() ? "failed" : p.diverged ? "diverged" : p.finished ? "done" : "running"), number(p.progress),
                             p.frames.size(), number(p.frames.empty() ? 0.0 : p.frames.back()->time), number(s.duration), jsonText(p.error));
-        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
+        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
                             static_cast<int>(s.solver), number(s.speed * 3.6), number(s.overlap), number(s.duration), number(s.meshSize), s.driver.present ? 1 : 0,
                             s.driver.belted ? 1 : 0, s.driver.airbag ? 1 : 0, s.passenger.present ? 1 : 0, s.passenger.belted ? 1 : 0, s.passenger.airbag ? 1 : 0, static_cast<int>(s.opponent),
                             number(s.opponentSpeed * 3.6), static_cast<int>(s.passenger.dummy), s.rearLeft.present ? 1 : 0, s.rearLeft.belted ? 1 : 0,
-                            static_cast<int>(s.rearLeft.dummy), s.rearRight.present ? 1 : 0, s.rearRight.belted ? 1 : 0, static_cast<int>(s.rearRight.dummy));
+                            static_cast<int>(s.rearLeft.dummy), s.rearRight.present ? 1 : 0, s.rearRight.belted ? 1 : 0, static_cast<int>(s.rearRight.dummy),
+                            number(std::round(s.azimuth * 180 / pi)), number(std::round(s.elevation * 180 / pi)), number(std::round(s.opponentAzimuth * 180 / pi)),
+                            number(std::round(s.opponentElevation * 180 / pi)));
         if (run->simulation) {
             const Mesh& mesh = run->simulation->scene().vehicle.mesh;
             json += std::format(",\"nodes\":{},\"triangles\":{},\"links\":{}", mesh.nodes.size(), mesh.triangles.size(), mesh.links.size());
@@ -473,7 +480,7 @@ std::string Backend::results() const {
         const auto filtered = [&](const std::vector<double>& channel, ChannelClass channelClass) {
             return channel.size() > 8 ? filterChannel(channel, h.period, channelClass) : channel;
         };
-        json += std::format("{}{{\"seat\":{},\"belted\":{},\"airbag\":{},\"fireTime\":{},\"period\":{}", i ? "," : "", jsonText(o.seat), o.setup.belted, o.setup.airbag,
+        json += std::format("{}{{\"seat\":{},\"belted\":{},\"hasAirbag\":{},\"fireTime\":{},\"period\":{}", i ? "," : "", jsonText(o.seat), o.setup.belted, o.setup.airbag,
                             number(o.fireTime), number(h.period * static_cast<double>(seriesStep(h.size(), points))));
         // The limits are those of the dummy in the seat; the standard sets none for the femurs of a child.
         const DummyLimits limit = injuryLimits(o.setup.dummy);

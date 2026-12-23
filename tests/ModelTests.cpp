@@ -106,6 +106,83 @@ int main() {
         suite.near(offset.obstacle.centre.y - offset.obstacle.halfExtent.y, width / 2 - 0.4 * width, 1e-9, "40 % of the width overlaps, on the driver's side");
     });
 
+    suite.test("a vehicle can be turned about the vertical and have its nose lifted or dropped", [&] {
+        Scenario scenario = scenarioPreset(ScenarioKind::fullWidthFrontal);
+        scenario.meshSize = 0.16;
+        const Scene level = buildScene(scenario);
+        const auto foremost = [](const Scene& scene) { return *std::ranges::max_element(scene.vehicle.mesh.nodes, {}, &Vec3::x); };
+        const auto gapOf = [](const Scene& scene) {
+            double nearest = 1e9;
+            for (const Vec3& node : scene.vehicle.mesh.nodes)
+                nearest = std::min(nearest, scene.obstacle.envelopeDistance(node));
+            return nearest;
+        };
+        for (const double elevation : {degrees(8), degrees(-5)}) {
+            scenario.elevation = elevation;
+            const Scene scene = buildScene(scenario);
+            const auto [low, high] = scene.vehicle.mesh.bounds();
+            suite.near(low.z, 0.0, 1e-9, "the vehicle still stands on the ground");
+            suite.near(gapOf(scene), 0.03, 2e-3, "just short of the wall");
+            suite.check((foremost(scene).z > foremost(level).z + 0.05) == (elevation > 0), std::format("its nose is {} ({:.2f} m against {:.2f} m)", elevation > 0 ? "higher" : "lower", foremost(scene).z, foremost(level).z));
+            // The seats go with it: the front ones rise above the rear ones when the nose is lifted.
+            const double front = scene.toWorld(scene.vehicle.seats[0].hPoint).z - scene.toWorld(scene.vehicle.seats[2].hPoint).z;
+            const double atRest = level.toWorld(level.vehicle.seats[0].hPoint).z - level.toWorld(level.vehicle.seats[2].hPoint).z;
+            suite.check((front > atRest) == (elevation > 0), "and its seats follow");
+            const Vec3 hip = scene.toWorld(scene.vehicle.seats[0].hPoint);
+            suite.check(hip.x > low.x && hip.x < high.x && hip.z > low.z && hip.z < high.z, "the driver sits inside the placed vehicle");
+        }
+        scenario.elevation = 0;
+        scenario.azimuth = degrees(20);
+        const Scene turned = buildScene(scenario);
+        const double width = turned.vehicle.mesh.bounds().second.y - turned.vehicle.mesh.bounds().first.y;
+        suite.check(width > level.vehicle.spec.width + 1.0, std::format("turned by 20 degrees, it shows its flank ({:.2f} m across)", width));
+        suite.near(gapOf(turned), 0.03, 2e-3, "just short of the wall");
+        suite.check(foremost(turned).y < -0.3, "nose to the left, its right corner leads");
+    });
+
+    suite.test("two vehicles meet on the surface that lies halfway between their fronts", [&] {
+        Scenario scenario = scenarioPreset(ScenarioKind::vehicleToVehicle);
+        scenario.meshSize = 0.16;
+        const auto read = [&](const Scene& scene) {
+            // The range of the surface, and how near each vehicle is to it.
+            struct { double low = 1e9, high = -1e9, here = 1e9, there = 1e9; std::size_t points = 0; } result;
+            for (const float x : scene.obstacle.surface)
+                if (std::isfinite(x)) {
+                    result.low = std::min(result.low, double{x});
+                    result.high = std::max(result.high, double{x});
+                    ++result.points;
+                }
+            for (const Vec3& node : scene.opponent->first.nodes)
+                result.here = std::min(result.here, scene.obstacle.distance(node).first);
+            for (const Vec3& node : scene.opponent->vehicle.mesh.nodes)
+                result.there = std::min(result.there, scene.opponent->obstacle.distance(node).first);
+            return result;
+        };
+        const Scene level = buildScene(scenario);
+        const auto flat = read(level);
+        suite.check(level.obstacle.kind == ObstacleKind::surface && flat.points > 500, "a surface");
+        suite.check(flat.high - flat.low < 0.02, std::format("two identical vehicles that face each other meet on a plane (within {:.3f} m)", flat.high - flat.low));
+        suite.within(flat.here, 0.02, 0.035, "a small gap between the vehicle and the surface");
+        suite.near(flat.here, flat.there, 1e-3, "the same for its opponent");
+        suite.check(level.facing > 0.97 && level.opponent->facing > 0.97, "each faces the whole of the other");
+
+        scenario.elevation = degrees(8);
+        const Scene raised = buildScene(scenario);
+        const auto ramp = read(raised);
+        suite.check(ramp.high - ramp.low > 0.25, std::format("with a nose lifted, the surface runs back over the lower vehicle ({:.2f} m)", ramp.high - ramp.low));
+        suite.check(ramp.here > 0.003 && ramp.there > 0.003, std::format("and neither vehicle starts in it ({:.3f} m, {:.3f} m)", ramp.here, ramp.there));
+        suite.check(raised.facing < level.facing, "they share less of their outlines");
+
+        scenario.elevation = 0;
+        scenario.overlap = 0.4;
+        const Scene offset = buildScene(scenario);
+        suite.within(offset.facing, 0.25, 0.55, "with 40 % of overlap, about that share of the fronts face each other");
+        suite.check(offset.opponent->lateral > 0.5, "the opponent stands to the left");
+        // Outside what they share, nothing stands in the way.
+        const Vec3 beside{0.3, -0.7, 0.6};
+        suite.check(offset.obstacle.distance(beside).first > 1.0, "the surface ends where the opponent does");
+    });
+
     suite.test("OBJ export lists every node and triangle", [&] {
         VehicleSpec spec = vehicleSpec(VehicleKind::cityCar);
         spec.meshSize = 0.2;
