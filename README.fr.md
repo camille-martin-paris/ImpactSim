@@ -5,7 +5,10 @@
 Simulation open source de chocs de véhicules, en C++23 avec modules : quatre méthodes de calcul, des mannequins
 articulés, un rendu Vulkan et une interface servie par [WebFront](https://github.com/BareNative/WebFront).
 
-![L'interface d'ImpactSim : choc frontal décalé d'un SUV, mannequins et critères lésionnels](docs/interface.jpg)
+![L'interface d'ImpactSim pendant un choc entre une berline et un SUV, en lignes cachées, en déformation plastique puis aux rayons X](docs/interface.fr.gif)
+
+*L'interface complète : une berline contre un SUV à 50 km/h chacun, par éléments finis explicites. Le choc est rejoué en
+lignes cachées, en déformation plastique, puis aux rayons X, où l'on voit les mannequins et leurs airbags.*
 
 > **Outil pédagogique.** Les modèles sont simplifiés et n'ont été validés contre aucun essai réel. Les résultats donnent
 > des ordres de grandeur et des tendances ; ils ne doivent servir à aucune décision de conception ou de sécurité.
@@ -170,10 +173,17 @@ build/release/bin/impactsim render --scenario offsetDeformable --time 0.09 --mod
 ```
 
 `--sequence <n>` écrit n images du début du choc à l'instant demandé ; `tools/make-animation.py` (qui demande Pillow)
-s'en sert pour assembler l'une animation :
+s'en sert pour assembler une animation :
 
 ```sh
 tools/make-animation.py build/release/bin/impactsim crash.gif
+```
+
+La capture animée de l'interface en tête de cette page est enregistrée par `tools/capture-interface.py`, qui pilote un
+Firefox sans affichage (il demande Firefox et Pillow) :
+
+```sh
+tools/capture-interface.py build/release/bin/impactsim docs/interface.fr.gif --language fr
 ```
 
 Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
@@ -201,6 +211,8 @@ par-dessous l'autre, un longeron de l'un qui pénètre entre ceux de l'autre, et
 mannequins sont dans le premier véhicule uniquement.
 
 ## Interface
+
+![L'interface d'ImpactSim : choc frontal décalé d'un SUV, mannequins et critères lésionnels](docs/interface.jpg)
 
 L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans une fenêtre qui lui est propre : WebView2 sous
 Windows, WKWebView sous macOS, WebKitGTK 6.0 sous Linux (paquet `libwebkitgtk-6.0-dev` à la construction). `--browser`

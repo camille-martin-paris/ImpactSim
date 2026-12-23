@@ -5,7 +5,10 @@
 An open-source vehicle crash simulator written in C++23 with modules: four solvers, articulated crash-test dummies, a
 Vulkan renderer and an interface served by [WebFront](https://github.com/BareNative/WebFront).
 
-![The ImpactSim interface: offset frontal impact of an SUV, dummies and injury criteria](docs/interface.jpg)
+![The ImpactSim interface during an impact between a saloon and an SUV, in hidden line, plastic strain and X-ray views](docs/interface.gif)
+
+*The whole interface: a saloon against an SUV at 50 km/h each, with explicit finite elements. The impact is played in
+hidden line, as plastic strain, then in the X-ray view, which shows the dummies and their airbags.*
 
 > **A teaching tool.** The models are simplified and have not been validated against any physical test. The results give
 > orders of magnitude and trends; they must not inform any design or safety decision.
@@ -179,6 +182,13 @@ needs Pillow) uses it to assemble an animation:
 tools/make-animation.py build/release/bin/impactsim crash.gif
 ```
 
+The animated capture of the interface at the top of this page is recorded by `tools/capture-interface.py`, which drives
+a headless Firefox (it needs Firefox and Pillow):
+
+```sh
+tools/capture-interface.py build/release/bin/impactsim docs/interface.gif --language en
+```
+
 After changing a shader, `tools/compile-shaders.py` (which needs `glslang`) regenerates `src/render/Shaders.inc`.
 
 ## Two vehicles
@@ -202,6 +212,8 @@ out is what a flat rigid face cannot do: one vehicle riding over or under the ot
 between its rails, and any impact that is not head-on. The dummies sit in the first vehicle only.
 
 ## Interface
+
+![The ImpactSim interface: offset frontal impact of an SUV, dummies and injury criteria](docs/interface.jpg)
 
 The executable serves the interface on `127.0.0.1` with WebFront and opens it in a window of its own: WebView2 on
 Windows, WKWebView on macOS, WebKitGTK 6.0 on Linux. `--browser` opens it in the system's browser instead, `--serve`
