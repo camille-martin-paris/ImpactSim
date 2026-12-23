@@ -31,7 +31,8 @@ jobs:
         run: |
           set -eu
           apt-get update
-          apt-get install -y --no-install-recommends ninja-build wget git curl ca-certificates
+          # A software Vulkan driver, so that the renderer is exercised here too.
+          apt-get install -y --no-install-recommends ninja-build wget git curl ca-certificates libvulkan1 mesa-vulkan-drivers
           archive="${RUNNER_TEMP}/cmake.tar.gz"
           wget -q -O "$archive" "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"
           echo "${CMAKE_LINUX_SHA256}  ${archive}" | sha256sum -c -

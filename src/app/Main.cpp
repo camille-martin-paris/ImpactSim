@@ -5,6 +5,7 @@ import impactsim.core;
 import impactsim.model;
 import impactsim.physics;
 import impactsim.occupant;
+import impactsim.render;
 
 using namespace impactsim;
 
@@ -19,7 +20,7 @@ std::optional<Kind> parseKind(std::string_view text, int count) {
 }
 
 int usage() {
-    std::println("usage: impactsim model|run [options]");
+    std::println("usage: impactsim model|run|render [options]");
     std::println("  --vehicle cityCar|sedan|suv|van");
     std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
@@ -28,6 +29,8 @@ int usage() {
     std::println("  --csv <file>    time histories of a run");
     std::println("  --dummies <file>  positions of the bodies of the dummies, frame by frame, as CSV");
     std::println("  --injuries <file>  time histories measured on the dummies, as CSV");
+    std::println("render: --png <file> [--time <s>] [--mode wireframe|hiddenLine|shaded|plasticStrain|stress|deformation|xray|realistic]");
+    std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>]");
     std::println("  --unbelted  --no-airbag  --no-passenger");
     return 2;
 }
@@ -36,10 +39,12 @@ int usage() {
 
 int main(int argc, char** argv) {
     const std::vector<std::string_view> arguments(argv + 1, argv + argc);
-    if (arguments.empty() || (arguments[0] != "model" && arguments[0] != "run"))
+    if (arguments.empty() || (arguments[0] != "model" && arguments[0] != "run" && arguments[0] != "render"))
         return usage();
     Scenario scenario = scenarioPreset(ScenarioKind::fullWidthFrontal);
-    std::string objPath, csvPath, dummyPath, injuryPath;
+    std::string objPath, csvPath, dummyPath, injuryPath, pngPath;
+    RenderOptions view;
+    double viewTime = 0.06;
     std::optional<double> speed, duration;
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
@@ -70,6 +75,25 @@ int main(int argc, char** argv) {
             speed = kilometresPerHour(std::atof(std::string(value()).c_str()));
         } else if (arguments[i] == "--duration") {
             duration = std::atof(std::string(value()).c_str());
+        } else if (arguments[i] == "--png") {
+            pngPath = value();
+        } else if (arguments[i] == "--time") {
+            viewTime = std::atof(std::string(value()).c_str());
+        } else if (arguments[i] == "--mode") {
+            const auto mode = parseKind<RenderMode>(value(), renderModeCount);
+            if (!mode)
+                return usage();
+            view.mode = *mode;
+        } else if (arguments[i] == "--width") {
+            view.width = static_cast<std::uint32_t>(std::atoi(std::string(value()).c_str()));
+        } else if (arguments[i] == "--height") {
+            view.height = static_cast<std::uint32_t>(std::atoi(std::string(value()).c_str()));
+        } else if (arguments[i] == "--yaw") {
+            view.camera.yaw = degrees(std::atof(std::string(value()).c_str()));
+        } else if (arguments[i] == "--pitch") {
+            view.camera.pitch = degrees(std::atof(std::string(value()).c_str()));
+        } else if (arguments[i] == "--distance") {
+            view.camera.distance = std::atof(std::string(value()).c_str());
         } else if (arguments[i] == "--injuries") {
             injuryPath = value();
         } else if (arguments[i] == "--dummies") {
@@ -98,6 +122,47 @@ int main(int argc, char** argv) {
         std::println(std::cerr, "cannot write {}", path);
         return false;
     };
+
+    if (arguments[0] == "render") {
+        if (pngPath.empty())
+            return usage();
+        auto renderer = Renderer::create();
+        if (!renderer) {
+            std::println(std::cerr, "cannot render: {}", renderer.error());
+            return 1;
+        }
+        scenario.duration = std::clamp(viewTime, 0.0, scenario.duration);
+        Simulation simulation(scenario);
+        while (simulation.advance(0.5))
+            ;
+        const Frame& frame = simulation.frames().back();
+        std::vector<OccupantFrame> occupants;
+        const std::array setups{scenario.driver, scenario.passenger};
+        for (std::size_t seat = 0; seat < setups.size(); ++seat)
+            if (setups[seat].present) {
+                Occupant occupant(simulation.scene(), seat, setups[seat]);
+                occupant.follow(simulation.frames());
+                occupants.push_back(occupant.frames().back());
+            }
+        // Aim at the middle of the vehicle as it is now.
+        Vec3 low{1e9, 1e9, 1e9}, high{-1e9, -1e9, -1e9};
+        for (const Vec3f& p : frame.positions) {
+            low = {std::min(low.x, double{p.x}), std::min(low.y, double{p.y}), std::min(low.z, double{p.z})};
+            high = {std::max(high.x, double{p.x}), std::max(high.y, double{p.y}), std::max(high.z, double{p.z})};
+        }
+        view.camera.target = (low + high) * 0.5;
+        const auto started = std::chrono::steady_clock::now();
+        const Image image = renderer->draw({&simulation.scene(), &frame, simulation.triangleFailure(), occupants}, view);
+        const double spent = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        const std::vector<std::uint8_t> png = encodePng(image);
+        if (image.empty() || !writeFile(pngPath, png)) {
+            std::println(std::cerr, "cannot write {}", pngPath);
+            return 1;
+        }
+        std::println("{} at {:.0f} ms, {} view, {} x {}, drawn in {:.0f} ms on {}", name(scenario.kind), frame.time * 1000, name(view.mode), image.width,
+                     image.height, spent * 1000, renderer->device());
+        return 0;
+    }
 
     if (arguments[0] == "run") {
         Simulation simulation(scenario);
