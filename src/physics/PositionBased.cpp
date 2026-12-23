@@ -88,7 +88,9 @@ public:
         const Vec3 gravity = options.gravity ? Vec3{0, 0, -standardGravity} : Vec3{};
         for (std::size_t i = 0; i < x.size(); ++i) {
             previous[i] = x[i];
-            v[i] += gravity * dt;
+            // What the inertial force of the frame gives the node is known here, before the constraints take their part.
+            frameWork += mass[i] * dot(frameAcceleration, v[i] + frameAcceleration * (0.5 * dt)) * dt;
+            v[i] += (gravity + frameAcceleration) * dt;
             x[i] += v[i] * dt;
         }
         // One pass over the constraints per small step.
@@ -147,7 +149,8 @@ public:
         // motion lost; the split between plastic flow, the barrier and numerical dissipation follows the estimates made
         // along the way, scaled down if together they exceed it.
         const double start = initialKinetic < 0 ? result.kinetic : initialKinetic;
-        const double absorbed = std::max(0.0, start + result.external - result.kinetic - result.elastic);
+        result.frame = frameWork;
+        const double absorbed = std::max(0.0, start + result.external + result.frame - result.kinetic - result.elastic);
         const double estimated = plasticWork + crushEnergy;
         const double scale = estimated > absorbed ? absorbed / estimated : 1.0;
         result.plastic = plasticWork * scale;
@@ -177,6 +180,7 @@ private:
     /// Moves the nodes out of the ground and of the obstacle, and reports the force that took.
     void project() {
         obstacleReaction = {};
+        rigidlyHeld = 0;
         const double inverse = 1.0 / (dt * dt);
         const auto slide = [&](std::size_t i, const Vec3& normal, double depth, double coefficient) {
             // Coulomb friction on the motion of this step along the surface.
@@ -236,6 +240,7 @@ private:
             if (distance < 0) {
                 x[i] -= normal * distance;
                 obstacleReaction += normal * (mass[i] * -distance * inverse);
+                rigidlyHeld += mass[i] * std::abs(normal.x);
                 slide(i, normal, -distance, options.friction);
             }
         }

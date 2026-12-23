@@ -16,7 +16,7 @@ ImpactSim montre ce qui se passe pendant le dixième de seconde d'un choc : comm
 l'énergie, ce que subissent les occupants. Le programme tient en un exécutable, sans installation ni dépendance à
 l'exécution autre qu'un pilote Vulkan, et s'adresse à l'enseignement, à la vulgarisation et à la curiosité.
 
-- **Un essai en quelques clics** : six configurations d'essai, quatre véhicules, la vitesse, le recouvrement, les
+- **Un essai en quelques clics** : sept configurations d'essai, dont deux véhicules l'un contre l'autre, quatre véhicules, la vitesse, le recouvrement, les
   occupants et leurs retenues.
 - **Quatre méthodes de calcul** sur le même scénario, des éléments finis explicites au modèle à trois masses, pour
   comparer ce que chacune voit et ce qu'elle coûte.
@@ -40,8 +40,8 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
 
 Dans l'interface :
 
-- **Essai** : six configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
-  recouvrement, poteau frontal, poteau latéral, mur oblique), quatre véhicules, quatre méthodes de calcul, vitesse,
+- **Essai** : sept configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
+  recouvrement, poteau frontal, poteau latéral, mur oblique, deux véhicules face à face), quatre véhicules, quatre méthodes de calcul, vitesse,
   recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
 - **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
   décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
@@ -178,6 +178,28 @@ tools/make-animation.py build/release/bin/impactsim crash.gif
 
 Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
 
+## Deux véhicules
+
+`vehicleToVehicle` lance deux véhicules l'un contre l'autre, de face : n'importe lequel des quatre contre n'importe quel
+autre, chacun à sa vitesse, avec un recouvrement total ou partiel (les côtés conducteur se rencontrent).
+
+```sh
+build/release/bin/impactsim run --scenario vehicleToVehicle --vehicle cityCar --opponent suv --speed 50 --opponent-speed 30
+```
+
+Chaque véhicule a son propre solveur. Les deux se rencontrent sur un plan perpendiculaire à leur trajectoire, que chacun
+voit comme une barrière rigide couvrant la largeur qu'ils partagent ; ce plan est léger et se déplace selon la différence
+des deux réactions, de sorte que les véhicules échangent leur quantité de mouvement à travers lui. Chaque structure est
+calculée dans le repère de ce plan, où sa barrière est immobile, avec la force d'inertie du repère appliquée à chaque
+nœud. Le bilan donne, pour les deux véhicules, la variation de vitesse, le pic de décélération et l'écrasement, ainsi que
+la conservation de la quantité de mouvement et de l'énergie.
+
+Deux véhicules identiques à la même vitesse donnent ce que donne un seul contre un mur rigide, et les variations de
+vitesse sont dans le rapport inverse des masses : les tests vérifient les deux, avec chacune des quatre méthodes. Ce que
+le plan laisse de côté est ce qu'une face plane et rigide ne peut pas faire : un véhicule qui passe par-dessus ou
+par-dessous l'autre, un longeron de l'un qui pénètre entre ceux de l'autre, et tout choc qui n'est pas frontal. Les
+mannequins sont dans le premier véhicule uniquement.
+
 ## Interface
 
 L'exécutable sert l'interface sur `127.0.0.1` avec WebFront et l'ouvre dans une fenêtre qui lui est propre : WebView2 sous
@@ -202,6 +224,9 @@ répertoire `ui` devant ceux qui sont embarqués.
 - Les mannequins suivent l'habitacle sans agir sur lui. L'enfoncement thoracique est estimé à partir des efforts, non
   mesuré sur une cage déformable. Les critères sont ceux d'un choc frontal : en choc latéral ils ne sont pas pertinents.
 - L'intrusion en choc latéral contre poteau est probablement surestimée.
+- Deux véhicules se rencontrent sur un plan rigide : ni chevauchement ni encastrement, pas d'imbrication des structures,
+  chocs frontaux uniquement, pas de mannequins dans le véhicule adverse. Dans l'interface, la caméra qui suit le véhicule
+  suit le premier.
 - Sous Windows et macOS, l'intégration continue compile et teste le calcul, mais n'exécute pas le rendu et n'ouvre pas
   la fenêtre (pas de pilote Vulkan sur ses machines) ; les deux sont exercés sous Linux, avec le pilote logiciel
   lavapipe et WebKitGTK sous un affichage virtuel.

@@ -65,6 +65,43 @@ int main() {
                 suite.check(images[a].pixels != images[b].pixels, std::format("views {} and {} differ", a, b));
     });
 
+    suite.test("two vehicles are drawn, without the plane where they meet", [&] {
+        Scenario pair = scenarioPreset(ScenarioKind::vehicleToVehicle);
+        pair.solver = SolverKind::lumpedParameter;
+        pair.meshSize = 0.15;
+        pair.duration = 0.06;
+        Simulation both(pair);
+        while (both.advance(10.0)) {
+        }
+        RenderOptions options;
+        options.width = 320;
+        options.height = 200;
+        options.mode = RenderMode::shaded;
+        options.camera.distance = 12;
+        options.camera.target = {0, 0, 0.6};
+        const RenderScene two{&both.scene(), &both.frames().back(), both.triangleFailure(), {}};
+        const Image with = renderer->draw(two, options);
+        options.obstacle = false;
+        const Image without = renderer->draw(two, options);
+        suite.check(with.pixels == without.pixels, "no obstacle is drawn between two vehicles");
+        // Each vehicle covers its half of the picture: neither half is empty ground.
+        const auto half = [&](std::uint32_t from, std::uint32_t to) {
+            Image part;
+            part.width = to - from;
+            part.height = with.height;
+            for (std::uint32_t y = 0; y < with.height; ++y)
+                for (std::uint32_t x = from; x < to; ++x)
+                    for (std::size_t c = 0; c < 4; ++c)
+                        part.pixels.push_back(with.pixels[(std::size_t{y} * with.width + x) * 4 + c]);
+            return statistics(part).second;
+        };
+        suite.check(half(0, 160) > 6.0 && half(160, 320) > 6.0, std::format("a vehicle on each side (deviations {:.1f} and {:.1f})", half(0, 160), half(160, 320)));
+        for (const RenderMode mode : {RenderMode::deformation, RenderMode::xray, RenderMode::realistic}) {
+            options.mode = mode;
+            suite.check(statistics(renderer->draw(two, options)).second > 6.0, std::format("{}: contrast", name(mode)));
+        }
+    });
+
     suite.test("the image follows the camera and the size", [&] {
         RenderOptions options;
         options.mode = RenderMode::shaded;

@@ -155,6 +155,8 @@ Frame between(const Frame& a, const Frame& b, double t) {
     mix(result.barrierCrush, b.barrierCrush);
     result.cabin.position = a.cabin.position + (b.cabin.position - a.cabin.position) * t;
     result.cabin.rotation = nlerp(a.cabin.rotation, b.cabin.rotation, t);
+    result.opponentCabin.position = a.opponentCabin.position + (b.opponentCabin.position - a.opponentCabin.position) * t;
+    result.opponentCabin.rotation = nlerp(a.opponentCabin.rotation, b.opponentCabin.rotation, t);
     return result;
 }
 
@@ -261,6 +263,9 @@ struct Backend::State {
 
         RenderOptions options = request.options;
         options.camera.target = (request.follow ? frame.cabin.rotation.rotate(subject.centre) + frame.cabin.position : subject.centre) + request.pan;
+        // Two vehicles take more room than one: the same setting of the camera shows them both.
+        if (subject.simulation->scene().opponent)
+            options.camera.distance *= 1.5;
         const Image image = renderer.draw({&subject.simulation->scene(), &frame, failure, occupants}, options);
         Picture picture;
         picture.width = image.width;
@@ -289,11 +294,11 @@ Backend::~Backend() {
 
 std::string Backend::catalogue() const {
     std::string json = "{\"scenarios\":[";
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < scenarioKindCount; ++i) {
         const auto kind = static_cast<ScenarioKind>(i);
         const Scenario preset = scenarioPreset(kind);
-        json += std::format("{}{{\"name\":{},\"speed\":{},\"overlap\":{},\"duration\":{}}}", i ? "," : "", jsonText(name(kind)), number(preset.speed * 3.6),
-                            number(preset.overlap), number(preset.duration));
+        json += std::format("{}{{\"name\":{},\"speed\":{},\"overlap\":{},\"duration\":{},\"opponentSpeed\":{}}}", i ? "," : "", jsonText(name(kind)),
+                            number(preset.speed * 3.6), number(preset.overlap), number(preset.duration), number(preset.opponentSpeed * 3.6));
     }
     json += "],\"vehicles\":[";
     for (int i = 0; i < 4; ++i) {
@@ -325,7 +330,7 @@ std::string Backend::catalogue() const {
 
 void Backend::run(const std::vector<double>& parameters) {
     const auto at = [&](std::size_t i, double otherwise) { return i < parameters.size() ? parameters[i] : otherwise; };
-    Scenario scenario = scenarioPreset(kindOf<ScenarioKind>(at(0, 0), 6));
+    Scenario scenario = scenarioPreset(kindOf<ScenarioKind>(at(0, 0), scenarioKindCount));
     scenario.vehicle = kindOf<VehicleKind>(at(1, 1), 4);
     scenario.solver = kindOf<SolverKind>(at(2, 2), 4);
     scenario.speed = kilometresPerHour(bounded(at(3, scenario.speed * 3.6), 5, 130, 50));
@@ -334,6 +339,9 @@ void Backend::run(const std::vector<double>& parameters) {
     scenario.meshSize = bounded(at(6, 0.10), 0.06, 0.25, 0.10);
     scenario.driver = {.present = at(7, 1) > 0.5, .belted = at(8, 1) > 0.5, .airbag = at(9, 1) > 0.5, .sideAirbag = at(9, 1) > 0.5};
     scenario.passenger = {.present = at(10, 0) > 0.5, .belted = at(11, 1) > 0.5, .airbag = at(12, 1) > 0.5, .sideAirbag = at(12, 1) > 0.5};
+
+    scenario.opponent = kindOf<VehicleKind>(at(13, 1), 4);
+    scenario.opponentSpeed = kilometresPerHour(bounded(at(14, scenario.opponentSpeed * 3.6), 0, 130, 50));
 
     auto next = std::make_shared<Run>();
     next->scenario = scenario;
@@ -379,19 +387,21 @@ std::string Backend::status() const {
         json += std::format(",\"generation\":{},\"state\":{},\"progress\":{},\"frames\":{},\"computed\":{},\"duration\":{},\"error\":{}", run->generation,
                             jsonText(!p.error.empty() ? "failed" : p.diverged ? "diverged" : p.finished ? "done" : "running"), number(p.progress),
                             p.frames.size(), number(p.frames.empty() ? 0.0 : p.frames.back()->time), number(s.duration), jsonText(p.error));
-        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
+        json += std::format(",\"scenario\":[{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}]", static_cast<int>(s.kind), static_cast<int>(s.vehicle),
                             static_cast<int>(s.solver), number(s.speed * 3.6), number(s.overlap), number(s.duration), number(s.meshSize), s.driver.present ? 1 : 0,
-                            s.driver.belted ? 1 : 0, s.driver.airbag ? 1 : 0, s.passenger.present ? 1 : 0, s.passenger.belted ? 1 : 0, s.passenger.airbag ? 1 : 0);
+                            s.driver.belted ? 1 : 0, s.driver.airbag ? 1 : 0, s.passenger.present ? 1 : 0, s.passenger.belted ? 1 : 0, s.passenger.airbag ? 1 : 0, static_cast<int>(s.opponent),
+                            number(s.opponentSpeed * 3.6));
         if (run->simulation) {
             const Mesh& mesh = run->simulation->scene().vehicle.mesh;
             json += std::format(",\"nodes\":{},\"triangles\":{},\"links\":{}", mesh.nodes.size(), mesh.triangles.size(), mesh.links.size());
         }
         json += std::format(",\"summary\":{{\"initialEnergy\":{},\"peakDeceleration\":{},\"meanDeceleration\":{},\"dynamicCrush\":{},\"velocityChange\":{},"
                             "\"reboundVelocity\":{},\"timeOfZeroVelocity\":{},\"peakBarrierForce\":{},\"energyError\":{},\"redistributedMass\":{},\"timeStep\":{},"
-                            "\"steps\":{},\"wallTime\":{}}}",
+                            "\"steps\":{},\"wallTime\":{},\"opponentVelocityChange\":{},\"opponentPeakDeceleration\":{},\"opponentCrush\":{},\"momentumError\":{}}}",
                             number(m.initialEnergy), number(m.peakDeceleration), number(m.meanDeceleration), number(m.dynamicCrush), number(m.velocityChange),
                             number(m.reboundVelocity), number(m.timeOfZeroVelocity), number(m.peakBarrierForce), number(m.energyError), number(m.redistributedMass),
-                            number(m.timeStep), m.steps, number(m.wallTime));
+                            number(m.timeStep), m.steps, number(m.wallTime), number(m.opponentVelocityChange), number(m.opponentPeakDeceleration), number(m.opponentCrush),
+                            number(m.momentumError));
     }
     return json + '}';
 }
@@ -413,6 +423,11 @@ std::string Backend::results() const {
     json += ",\"internalEnergy\":" + series(c.internalEnergy, points, 1e-3);
     json += ",\"dissipatedEnergy\":" + series(c.dissipatedEnergy, points, 1e-3);
     json += ",\"totalEnergy\":" + series(c.totalEnergy, points, 1e-3);
+    if (!c.opponentVelocity.empty()) {
+        json += ",\"opponentVelocity\":" + series(c.opponentVelocity, points, 3.6);
+        json += ",\"opponentAcceleration\":" +
+                series(c.opponentAcceleration.size() > 8 ? filterChannel(c.opponentAcceleration, c.period, ChannelClass::cfc60) : c.opponentAcceleration, points);
+    }
     json += ",\"occupants\":[";
     for (std::size_t i = 0; i < p.occupants.size(); ++i) {
         const OccupantResults& o = p.occupants[i];

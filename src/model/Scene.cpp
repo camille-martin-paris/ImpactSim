@@ -108,9 +108,73 @@ Scenario scenarioPreset(ScenarioKind kind) {
     case ScenarioKind::obliqueWall:
         scenario.speed = kilometresPerHour(48); scenario.overlap = 1.0; scenario.duration = 0.16;
         break;
+    case ScenarioKind::vehicleToVehicle:
+        scenario.speed = kilometresPerHour(50); scenario.opponentSpeed = kilometresPerHour(50); scenario.overlap = 1.0; scenario.duration = 0.16;
+        break;
     }
     return scenario;
 }
+
+namespace {
+
+/// Brings a mesh along X until a small gap separates it from the obstacle; returns how far it moved.
+Vec3 bringTo(Mesh& mesh, const Obstacle& obstacle) {
+    const double gap = 0.03;
+    Vec3 shift{-3.0 - mesh.bounds().second.x, 0, 0};
+    for (int pass = 0; pass < 40; ++pass) {
+        double nearest = std::numeric_limits<double>::max();
+        for (const Vec3& node : mesh.nodes)
+            nearest = std::min(nearest, obstacle.envelopeDistance(node + shift));
+        if (std::abs(nearest - gap) < 1e-4)
+            break;
+        shift.x += nearest - gap;
+    }
+    for (Vec3& node : mesh.nodes)
+        node += shift;
+    return shift;
+}
+
+/// The plane where two vehicles meet, as one of them sees it: a rigid face at x = 0 over the band of y they share.
+Obstacle meetingPlane(double low, double high, bool whole) {
+    Obstacle plane;
+    plane.kind = whole ? ObstacleKind::rigidWall : ObstacleKind::rigidBarrier;
+    plane.radius = whole ? 0.0 : 0.08;
+    plane.halfExtent = {0.4, whole ? 1.9 : (high - low) / 2, 1.1};
+    plane.centre = {plane.halfExtent.x, whole ? 0.0 : (low + high) / 2, plane.halfExtent.z};
+    return plane;
+}
+
+/// Adds the opponent to the mesh of the scene, where it stands in the world.
+void append(Mesh& mesh, const Opponent& opponent) {
+    const Mesh& other = opponent.vehicle.mesh;
+    const auto nodes = static_cast<std::uint32_t>(mesh.nodes.size()), parts = static_cast<std::uint32_t>(mesh.parts.size()),
+               materials = static_cast<std::uint32_t>(mesh.materials.size());
+    for (std::size_t i = 0; i < other.nodes.size(); ++i) {
+        mesh.nodes.push_back(opponent.toWorld(other.nodes[i]));
+        mesh.addedMass.push_back(other.addedMass[i]);
+        // The passenger cell of the scene is that of the first vehicle.
+        mesh.flags.push_back(static_cast<std::uint8_t>(other.flags[i] & ~nodeCabin));
+    }
+    for (Triangle triangle : other.triangles) {
+        for (std::uint32_t& node : triangle.nodes)
+            node += nodes;
+        triangle.part += parts;
+        mesh.triangles.push_back(triangle);
+    }
+    for (Link link : other.links) {
+        link.a += nodes;
+        link.b += nodes;
+        link.material += materials;
+        mesh.links.push_back(link);
+    }
+    for (Part part : other.parts) {
+        part.material += materials;
+        mesh.parts.push_back(std::move(part));
+    }
+    mesh.materials.insert(mesh.materials.end(), other.materials.begin(), other.materials.end());
+}
+
+}  // namespace
 
 Scene buildScene(const Scenario& scenario) {
     Scene scene;
@@ -167,23 +231,36 @@ Scene buildScene(const Scenario& scenario) {
         obstacle.centre = Quat::fromAxisAngle({0, 0, 1}, obstacle.yaw).rotate({obstacle.halfExtent.x, 0, 0}) + Vec3{0, 0, obstacle.halfExtent.z};
         break;
     }
+    case ScenarioKind::vehicleToVehicle: {
+        // The two drivers' sides meet: with less than a full overlap, each vehicle is offset to its own right.
+        Opponent& opponent = scene.opponent.emplace();
+        VehicleSpec other = vehicleSpec(scenario.opponent);
+        other.meshSize = spec.meshSize;
+        // The two vehicles are told apart by their paint.
+        if (scenario.opponent == scenario.vehicle)
+            other.colour = {0.16f, 0.30f, 0.52f};
+        opponent.vehicle = buildVehicle(other);
+        opponent.speed = scenario.opponentSpeed;
+        const bool whole = overlap > 0.99;
+        opponent.lateral = whole ? 0.0 : (1 - overlap) * (width + other.width) / 2;
+        const double low = std::max(-width / 2, opponent.lateral - other.width / 2), high = std::min(width / 2, opponent.lateral + other.width / 2);
+        obstacle = meetingPlane(low, high, whole);
+        opponent.obstacle = meetingPlane(opponent.lateral - high, opponent.lateral - low, whole);
+        break;
+    }
     }
 
     // Place the vehicle, then bring it along X until a small gap separates it from the obstacle.
     scene.vehicle.mesh.place(scene.vehicleYaw, {});
-    const double gap = 0.03;
-    Vec3 shift{-3.0 - scene.vehicle.mesh.bounds().second.x, 0, 0};
-    for (int pass = 0; pass < 40; ++pass) {
-        double nearest = std::numeric_limits<double>::max();
-        for (const Vec3& node : scene.vehicle.mesh.nodes)
-            nearest = std::min(nearest, obstacle.envelopeDistance(node + shift));
-        if (std::abs(nearest - gap) < 1e-4)
-            break;
-        shift.x += nearest - gap;
+    scene.vehicleOrigin = bringTo(scene.vehicle.mesh, obstacle);
+    if (scene.opponent) {
+        Opponent& opponent = *scene.opponent;
+        bringTo(opponent.vehicle.mesh, opponent.obstacle);
+        opponent.first = scene.vehicle.mesh;
+        opponent.firstNode = static_cast<std::uint32_t>(scene.vehicle.mesh.nodes.size());
+        opponent.firstTriangle = static_cast<std::uint32_t>(scene.vehicle.mesh.triangles.size());
+        append(scene.vehicle.mesh, opponent);
     }
-    for (Vec3& node : scene.vehicle.mesh.nodes)
-        node += shift;
-    scene.vehicleOrigin = shift;
     return scene;
 }
 

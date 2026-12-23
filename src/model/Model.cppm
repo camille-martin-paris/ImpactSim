@@ -197,8 +197,10 @@ enum class ScenarioKind : int {
     smallOverlap = 2,      ///< 25 % overlap on a rigid barrier, 64 km/h
     frontalPole = 3,       ///< centred rigid pole, 50 km/h
     sidePole = 4,          ///< oblique side impact on a rigid pole, 32 km/h
-    obliqueWall = 5        ///< rigid barrier at 30 degrees, 48 km/h
+    obliqueWall = 5,       ///< rigid barrier at 30 degrees, 48 km/h
+    vehicleToVehicle = 6   ///< head-on impact with another vehicle, 50 km/h each
 };
+inline constexpr int scenarioKindCount = 7;
 
 struct OccupantSetup {
     bool present = true;
@@ -215,6 +217,8 @@ struct Scenario {
     double overlap = 1.0;                  ///< fraction of the vehicle width that meets the obstacle
     double duration = 0.16;                ///< simulated time, s
     double meshSize = 0.10;                ///< m
+    VehicleKind opponent = VehicleKind::sedan;     ///< the other vehicle of a vehicle-to-vehicle impact
+    double opponentSpeed = kilometresPerHour(50);  ///< m/s, towards the first vehicle
     OccupantSetup driver{};
     OccupantSetup passenger{.present = false};
 };
@@ -222,13 +226,32 @@ struct Scenario {
 /// The standard conditions of a test configuration: speed, overlap and duration.
 Scenario scenarioPreset(ScenarioKind kind);
 
-/// The vehicle placed in the world and the obstacle it is about to meet, with a small gap between them.
+/// The other vehicle of a vehicle-to-vehicle impact. The two vehicles face each other along X and meet on a plane normal to
+/// X, which each of them sees as a barrier. The opponent is computed in a frame of its own, turned half a turn about the
+/// vertical, in which it too travels along +X.
+struct Opponent {
+    Vehicle vehicle;    ///< in its own frame
+    Obstacle obstacle;  ///< the plane where the vehicles meet, in that frame
+    Mesh first;         ///< the mesh of the first vehicle alone
+    double speed = 0;   ///< m/s, towards the first vehicle
+    double lateral = 0; ///< y of its centreline in the world
+    std::uint32_t firstNode = 0, firstTriangle = 0;  ///< where its nodes and triangles start in the mesh of the scene
+
+    /// A point or a direction of the opponent's frame, in the world.
+    [[nodiscard]] Vec3 toWorld(const Vec3& p) const { return {-p.x, lateral - p.y, p.z}; }
+    [[nodiscard]] Vec3 turned(const Vec3& d) const { return {-d.x, -d.y, d.z}; }
+};
+
+/// The vehicle placed in the world and the obstacle it is about to meet, with a small gap between them. With an opponent,
+/// the mesh of the vehicle also holds the nodes and the triangles of the opponent, after its own, so that what draws or
+/// records the scene has both; the obstacle is then the plane where they meet, and is not shown.
 struct Scene {
     Vehicle vehicle;
     Obstacle obstacle;
     double vehicleYaw = 0;
     Vec3 vehicleOrigin;  ///< where the build frame of the vehicle is in the world
     Vec3 velocity;       ///< initial velocity of the vehicle
+    std::optional<Opponent> opponent;
 
     /// A point of the vehicle's build frame, in the world before the impact.
     [[nodiscard]] Vec3 toWorld(const Vec3& local) const { return Quat::fromAxisAngle({0, 0, 1}, vehicleYaw).rotate(local) + vehicleOrigin; }

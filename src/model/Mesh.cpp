@@ -99,6 +99,7 @@ std::string_view name(ScenarioKind kind) {
     case ScenarioKind::frontalPole: return "frontalPole";
     case ScenarioKind::sidePole: return "sidePole";
     case ScenarioKind::obliqueWall: return "obliqueWall";
+    case ScenarioKind::vehicleToVehicle: return "vehicleToVehicle";
     }
     return "fullWidthFrontal";
 }

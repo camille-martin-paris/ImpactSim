@@ -41,6 +41,12 @@
         <div class="segmented" id="vehicles" role="radiogroup"></div>
         <p class="hint" id="vehicle-hint"></p>
       </section>
+      <section id="opponent-section" hidden>
+        <h3 data-t="setup.opponent"></h3>
+        <div class="segmented" id="opponents" role="radiogroup"></div>
+        <p class="hint" id="opponent-hint"></p>
+        <label class="slider"><span data-t="setup.opponentSpeed"></span><output id="opponentSpeed-out"></output><input type="range" id="opponentSpeed" min="0" max="120" step="1"></label>
+      </section>
       <section>
         <h3 data-t="setup.solver"></h3>
         <div class="list" id="solvers" role="radiogroup"></div>

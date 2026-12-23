@@ -22,7 +22,8 @@ const view = $("view"), context = view.getContext("2d");
 
 const state = {
   catalogue: null, status: null, results: null,
-  test: { scenario: 0, vehicle: 1, solver: 2, speed: 50, overlap: 100, duration: 140, mesh: 100, driver: [true, true, true], passenger: [true, true, true] },
+  test: { scenario: 0, vehicle: 1, solver: 2, speed: 50, overlap: 100, duration: 140, mesh: 100, driver: [true, true, true], passenger: [true, true, true],
+    opponent: 1, opponentSpeed: 50 },
   look: { mode: 7, yaw: 1.95, pitch: 0.22, distance: 11, pan: [0, 0, 0], edges: true, obstacle: true, occupants: true, floor: true, shadows: true, scale: 0, follow: false },
   time: 0, playing: true, rate: 0.02, loop: true, dirty: true, moving: 0, sharpness: 1, generation: 0, fringe: 0, drawn: false,
 };
@@ -41,9 +42,11 @@ const pictograms = {
   smallOverlap: '<rect x="62" y="4" width="8" height="10" rx="1.500" fill="currentColor" stroke="none" opacity=".55"/>',
   frontalPole: '<circle cx="64" cy="19" r="4" fill="currentColor" stroke="none" opacity=".55"/>',
   sidePole: '<circle cx="38" cy="5" r="4" fill="currentColor" stroke="none" opacity=".55"/>',
+  vehicleToVehicle: '<rect x="50" y="10" width="22" height="18" rx="5" fill="currentColor" stroke="none" opacity=".55"/><path d="M73 19h-6M70 16l-3 3 3 3" stroke="var(--back)"/>',
   obliqueWall: '<rect x="62" y="0" width="8" height="38" rx="1.500" fill="currentColor" stroke="none" opacity=".55" transform="rotate(-18 66 19)"/>',
 };
 const car = '<rect x="16" y="10" width="42" height="18" rx="5"/><path d="M28 12.500v13M46 12.500v13M28 12.500h18M28 25.500h18" opacity=".5"/><path d="M4 19h8M9 16l3 3-3 3" stroke="var(--accent)"/>';
+const leftCar = '<rect x="6" y="10" width="30" height="18" rx="5"/><path d="M14 12.500v13M27 12.500v13M14 12.500h13M14 25.500h13" opacity=".5"/><path d="M38 19h8M43 16l3 3-3 3" stroke="var(--accent)"/>';
 const sideCar = '<rect x="27" y="10" width="20" height="26" rx="5"/><path d="M37 46v-6M34 43l3-3 3 3" stroke="var(--accent)" transform="translate(0 -4)"/>';
 
 function choice(container, count, selected, render, pick) {
@@ -72,7 +75,7 @@ function build() {
   choice($("scenarios"), c.scenarios.length, () => test.scenario, (button, i) => {
     const name = c.scenarios[i].name;
     button.className = "card";
-    button.innerHTML = `<svg viewBox="0 0 74 38">${name === "sidePole" ? sideCar : car}${pictograms[name] || ""}</svg><b></b><small></small>`;
+    button.innerHTML = `<svg viewBox="0 0 74 38">${name === "sidePole" ? sideCar : name === "vehicleToVehicle" ? leftCar : car}${pictograms[name] || ""}</svg><b></b><small></small>`;
     button.querySelector("b").textContent = t("scenario." + name);
     button.querySelector("small").textContent = `${format(c.scenarios[i].speed)} km/h`;
   }, i => {
@@ -80,9 +83,11 @@ function build() {
     test.speed = Math.round(c.scenarios[i].speed);
     test.overlap = Math.round(c.scenarios[i].overlap * 20) * 5;
     test.duration = Math.round(c.scenarios[i].duration * 100) * 10;
+    test.opponentSpeed = Math.round(c.scenarios[i].opponentSpeed);
     sliders();
   });
   choice($("vehicles"), c.vehicles.length, () => test.vehicle, (button, i) => { button.textContent = t("vehicle." + c.vehicles[i].name); }, i => { test.vehicle = i; vehicleHint(); });
+  choice($("opponents"), c.vehicles.length, () => test.opponent, (button, i) => { button.textContent = t("vehicle." + c.vehicles[i].name); }, i => { test.opponent = i; vehicleHint(); });
   choice($("solvers"), c.solvers.length, () => test.solver, (button, i) => {
     button.innerHTML = "<b></b><small></small>";
     button.querySelector("b").textContent = t("solver." + c.solvers[i]);
@@ -119,7 +124,8 @@ function toggle(name, label) {
 
 function sliders() {
   const test = state.test;
-  for (const [id, unit] of [["speed", "km/h"], ["overlap", "%"], ["duration", "ms"], ["mesh", "mm"]]) {
+  $("opponent-section").hidden = state.catalogue.scenarios[test.scenario].name !== "vehicleToVehicle";
+  for (const [id, unit] of [["speed", "km/h"], ["overlap", "%"], ["duration", "ms"], ["mesh", "mm"], ["opponentSpeed", "km/h"]]) {
     $(id).value = test[id];
     $(id + "-out").textContent = `${format(test[id])} ${unit}`;
   }
@@ -131,10 +137,15 @@ function sliders() {
 function vehicleHint() {
   const v = state.catalogue.vehicles[state.test.vehicle];
   $("vehicle-hint").textContent = `${format(v.length, 2)} × ${format(v.width, 2)} × ${format(v.height, 2)} m · ${format(v.mass)} kg`;
+  const o = state.catalogue.vehicles[state.test.opponent];
+  $("opponent-hint").textContent = `${format(o.length, 2)} × ${format(o.width, 2)} × ${format(o.height, 2)} m · ${format(o.mass)} kg`;
 }
+
+const twoVehicles = () => Boolean(state.status && state.status.scenario && state.catalogue.scenarios[state.status.scenario[0]].name === "vehicleToVehicle");
 
 function buildCharts() {
   charts.length = 0;
+  const two = state.chartsForTwo = twoVehicles();
   const add = (container, key, series) => {
     const box = document.createElement("div");
     box.className = "chart";
@@ -159,8 +170,10 @@ function buildCharts() {
   structure.replaceChildren();
   energy.replaceChildren();
   const from = key => r => [r[key], r.period];
-  add(structure, "acceleration", [{ values: r => [r.acceleration.map(v => -v), r.period] }]);
-  add(structure, "velocity", [{ values: from("velocity") }]);
+  const theirs = key => r => [r[key] || [], r.period];
+  add(structure, "acceleration", two ? [{ label: "vehicle", values: r => [r.acceleration.map(v => -v), r.period] }, { label: "opponent", values: theirs("opponentAcceleration") }]
+    : [{ values: r => [r.acceleration.map(v => -v), r.period] }]);
+  add(structure, "velocity", two ? [{ label: "vehicle", values: from("velocity") }, { label: "opponent", values: theirs("opponentVelocity") }] : [{ values: from("velocity") }]);
   add(structure, "force", [{ values: r => [r.barrierForce.map(Math.abs), r.period] }]);
   add(structure, "displacement", [{ values: from("displacement") }]);
   add(energy, "energy", [{ label: "kinetic", values: from("kineticEnergy") }, { label: "internal", values: from("internalEnergy") },
@@ -178,11 +191,15 @@ function refresh() {
   $("state-text").textContent = s.state === "running" ? `${t("state.running")} ${format(s.progress * 100)} %` : t("state." + s.state);
   $("state-meter").style.width = `${Math.round(s.progress * 100)}%`;
   const c = state.catalogue, sc = s.scenario;
-  $("headline").textContent = `${t("scenario." + c.scenarios[sc[0]].name)} · ${t("vehicle." + c.vehicles[sc[1]].name)} · ${format(sc[3])} km/h · ${t("solver." + c.solvers[sc[2]])}`;
+  if (twoVehicles() !== state.chartsForTwo) buildCharts();
+  const against = twoVehicles() ? ` ${t("against")} ${t("vehicle." + c.vehicles[sc[13]].name)} · ${format(sc[14])} km/h` : "";
+  $("headline").textContent = `${t("scenario." + c.scenarios[sc[0]].name)} · ${t("vehicle." + c.vehicles[sc[1]].name)} · ${format(sc[3])} km/h${against} · ${t("solver." + c.solvers[sc[2]])}`;
   $("time").max = sc[5] * 1000;
   const m = s.summary;
   const tiles = [["peak", m.peakDeceleration, 1, "g"], ["crush", m.dynamicCrush * 1000, 0, "mm"], ["deltaV", m.velocityChange * 3.6, 1, "km/h"],
     ["force", m.peakBarrierForce / 1000, 0, "kN"], ["stop", m.timeOfZeroVelocity * 1000, 0, "ms"], ["balance", m.energyError * 100, 1, "%"]];
+  if (twoVehicles())
+    tiles.push(["opponentPeak", m.opponentPeakDeceleration, 1, "g"], ["opponentCrush", m.opponentCrush * 1000, 0, "mm"], ["opponentDeltaV", m.opponentVelocityChange * 3.6, 1, "km/h"]);
   $("tiles").replaceChildren(...tiles.map(([key, value, digits, unit]) => {
     const tile = document.createElement("div");
     tile.className = "tile";
@@ -404,7 +421,8 @@ async function watch() {
         state.time = 0;
         setPlaying(true);
         Object.assign(state.test, { scenario: s.scenario[0], vehicle: s.scenario[1], solver: s.scenario[2], speed: Math.round(s.scenario[3]), overlap: Math.round(s.scenario[4] * 100),
-          duration: Math.round(s.scenario[5] * 1000), mesh: Math.round(s.scenario[6] * 1000), driver: s.scenario.slice(7, 10).map(Boolean), passenger: s.scenario.slice(10, 13).map(Boolean) });
+          duration: Math.round(s.scenario[5] * 1000), mesh: Math.round(s.scenario[6] * 1000), driver: s.scenario.slice(7, 10).map(Boolean), passenger: s.scenario.slice(10, 13).map(Boolean),
+          opponent: s.scenario[13] ?? 1, opponentSpeed: Math.round(s.scenario[14] ?? 50) });
         build();
       }
       const now = performance.now();
@@ -424,7 +442,7 @@ async function watch() {
 
 function run() {
   const x = state.test;
-  call("sim.run", [x.scenario, x.vehicle, x.solver, x.speed, x.overlap / 100, x.duration / 1000, x.mesh / 1000, ...x.driver.map(Number), ...x.passenger.map(Number)]);
+  call("sim.run", [x.scenario, x.vehicle, x.solver, x.speed, x.overlap / 100, x.duration / 1000, x.mesh / 1000, ...x.driver.map(Number), ...x.passenger.map(Number), x.opponent, x.opponentSpeed]);
   if (matchMedia("(max-width: 900px)").matches) panel("setup", false);
 }
 
@@ -440,7 +458,7 @@ function panel(name, open) {
 }
 
 function wire() {
-  for (const id of ["speed", "overlap", "duration", "mesh"]) $(id).addEventListener("input", event => { state.test[id] = Number(event.target.value); sliders(); });
+  for (const id of ["speed", "overlap", "duration", "mesh", "opponentSpeed"]) $(id).addEventListener("input", event => { state.test[id] = Number(event.target.value); sliders(); });
   for (const seat of ["driver", "passenger"])
     for (const [i, part] of ["present", "belt", "airbag"].entries()) $(`${seat}-${part}`).addEventListener("change", event => { state.test[seat][i] = event.target.checked; sliders(); });
   $("run").addEventListener("click", run);

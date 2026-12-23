@@ -16,7 +16,7 @@ ImpactSim shows what happens during the tenth of a second of a crash: how a body
 goes, and what the occupants go through. It is a single executable with nothing to install and no run-time dependency
 other than a Vulkan driver, meant for teaching, for outreach and for the curious.
 
-- **A test in a few clicks**: six test configurations, four vehicles, the speed, the overlap, the occupants and their
+- **A test in a few clicks**: seven test configurations, among them two vehicles against each other, four vehicles, the speed, the overlap, the occupants and their
   restraints.
 - **Four solvers** for the same scenario, from explicit finite elements to a three-mass model, so that what each one
   sees, and what it costs, can be compared.
@@ -41,8 +41,8 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png crash.png
 
 In the interface:
 
-- **Test**: six configurations (full-width frontal, offset frontal against a deformable barrier, small overlap,
-  frontal pole, side pole, oblique wall), four vehicles, four solvers, speed, overlap, duration, mesh size, a driver
+- **Test**: seven configurations (full-width frontal, offset frontal against a deformable barrier, small overlap,
+  frontal pole, side pole, oblique wall, two vehicles head-on), four vehicles, four solvers, speed, overlap, duration, mesh size, a driver
   and a passenger with or without belt and airbag.
 - **Playback**: from real time down to 1/200, looping or not; the time slider moves freely along the deceleration
   pulse, even while the computation is running, within the part already computed. Space, arrow keys (1 ms, 10 ms with
@@ -181,6 +181,26 @@ tools/make-animation.py build/release/bin/impactsim crash.gif
 
 After changing a shader, `tools/compile-shaders.py` (which needs `glslang`) regenerates `src/render/Shaders.inc`.
 
+## Two vehicles
+
+`vehicleToVehicle` runs two vehicles head-on: any of the four against any other, each at its own speed, with a full
+or a partial overlap (the drivers' sides meet).
+
+```sh
+build/release/bin/impactsim run --scenario vehicleToVehicle --vehicle cityCar --opponent suv --speed 50 --opponent-speed 30
+```
+
+Each vehicle has its own solver. The two meet on a plane normal to their path, which each sees as a rigid barrier
+covering the width they share; the plane is light and moves as the difference between the two reactions commands, so
+that the vehicles exchange momentum through it. Each structure is computed in the frame of that plane, where its
+barrier is at rest, with the inertial force of the frame applied to every node. The summary reports, for both
+vehicles, the change of velocity, the peak deceleration and the crush, and how well momentum and energy are kept.
+
+Two identical vehicles at the same speed give what one gives against a rigid wall, and the changes of velocity are in
+the inverse ratio of the masses: both are checked by the tests, with each of the four solvers. What the plane leaves
+out is what a flat rigid face cannot do: one vehicle riding over or under the other, a rail of one entering the other
+between its rails, and any impact that is not head-on. The dummies sit in the first vehicle only.
+
 ## Interface
 
 The executable serves the interface on `127.0.0.1` with WebFront and opens it in a window of its own: WebView2 on
@@ -205,6 +225,9 @@ the files of the `ui` directory ahead of the embedded ones.
 - The dummies follow the passenger cell without acting on it. Chest deflection is estimated from loads, not measured on
   a deformable rib cage. The criteria are those of a frontal impact: they are not relevant in a side impact.
 - Intrusion in a side impact against a pole is probably overestimated.
+- Two vehicles meet on a flat rigid plane: no override or underride, no interlocking of their structures, head-on
+  impacts only, and no dummies in the opposing vehicle. In the interface, a camera that follows the vehicle follows the
+  first one.
 - On Windows and macOS, continuous integration builds and tests the computation but does not run the renderer or open
   the window (its machines have no Vulkan driver); both are exercised on Linux, with the lavapipe software driver and
   WebKitGTK under a virtual display.
