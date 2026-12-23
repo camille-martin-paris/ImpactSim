@@ -178,6 +178,8 @@ struct Occupant::State {
     // Restraints.
     double payout = 0;
     double fired = -1, sideFired = -1;
+    // The frontal airbag: the gas it holds, the volume the bodies take from it, its pressure above the atmosphere.
+    double bagMass = 0, bagIntrusion = 0, bagGauge = 0, bagRadiusNow = 0, bagPressure = 0;
     Vec3 startVelocity;
     double time = 0;
     std::size_t followed = 0;
@@ -324,17 +326,83 @@ struct Occupant::State {
             for (std::size_t i = 0; i < frame.lapBelt.size(); ++i)
                 frame.lapBelt[i] = Vec3f(lap[i]);
         }
-        if (setup.airbag && fired >= 0 && time >= fired) {
-            const double radius = bagRadius();
-            frame.airbagRadius = static_cast<float>(radius);
-            frame.airbagCentre = Vec3f(motion.world(bagCentre(radius)));
+        if (setup.airbag && fired >= 0 && time >= fired && bagRadiusNow > 0) {
+            frame.airbagRadius = static_cast<float>(bagRadiusNow);
+            frame.airbagCentre = Vec3f(motion.world(bagCentre(bagRadiusNow)));
         }
         return frame;
     }
 
-    [[nodiscard]] double bagFull() const { return seat.hasSteeringWheel ? 0.30 : 0.38; }
-    [[nodiscard]] double bagFill() const { return seat.hasSteeringWheel ? 0.025 : 0.035; }
-    [[nodiscard]] double bagRadius() const { return bagFull() * std::max(0.05, inflation(time - fired, bagFill())); }
+    // The frontal airbag is a volume of gas: an inflator fills it, vents empty it, and what the occupant takes of its volume
+    // raises its pressure. The gas is taken at a constant temperature, and the bag as a ball that the gas rounds out.
+    [[nodiscard]] double bagFull() const { return seat.hasSteeringWheel ? 0.30 : 0.38; }             ///< radius when full, m
+    [[nodiscard]] double bagVolume() const { return seat.hasSteeringWheel ? 0.060 : 0.120; }         ///< m3
+    [[nodiscard]] double bagFill() const { return seat.hasSteeringWheel ? 0.025 : 0.035; }           ///< burn time of the inflator, s
+    [[nodiscard]] double bagVent() const { return seat.hasSteeringWheel ? 1.4e-3 : 2.6e-3; }         ///< area of the vents, m2
+    static constexpr double atmosphere = 101325, gasConstant = 297, gasTemperature = 400, ventDischarge = 0.6;
+
+    /// Volume common to two balls whose centres are `distance` apart, and the area of the disc where they meet.
+    static std::pair<double, double> lens(double a, double b, double distance) {
+        if (distance >= a + b)
+            return {0, 0};
+        const double smaller = std::min(a, b);
+        if (distance <= std::abs(a - b))
+            return {4.0 / 3.0 * pi * smaller * smaller * smaller, pi * smaller * smaller};
+        const double overlap = a + b - distance;
+        const double volume = pi * overlap * overlap * (distance * distance + 2 * distance * (a + b) - 3 * (a - b) * (a - b)) / (12 * distance);
+        const double along = (distance * distance - b * b + a * a) / (2 * distance);
+        return {volume, std::min(pi * std::max(0.0, a * a - along * along), pi * smaller * smaller)};
+    }
+
+    /// One step of the frontal airbag: fills it, presses it on the bodies that are in it, and lets it vent.
+    void applyAirbag(const Motion& motion) {
+        using enum BodyPart;
+        const double since = time - fired;
+        const double full = bagVolume();
+        if (since < bagFill())
+            // Enough gas to hold the full bag a quarter of an atmosphere above the air around it, were it closed.
+            bagMass += 1.25 * atmosphere * full / (gasConstant * gasTemperature) * pi / (2 * bagFill()) * std::sin(pi * since / bagFill()) * step;
+        // What the fabric encloses: the gas at the pressure of the air around it and the bodies in it, up to the full bag.
+        const double loose = bagMass * gasConstant * gasTemperature / atmosphere;
+        const double shape = std::clamp(loose + bagIntrusion, 1e-4 * full, full);
+        const double radius = bagFull() * std::cbrt(shape / full);
+        bagRadiusNow = radius;
+        const Vec3 centre = motion.world(bagCentre(radius));
+        const Vec3 axis = motion.rotation.rotate(forward * -1.0);
+        struct Touch {
+            Body* body;
+            Vec3 at;
+            double area;
+        };
+        std::array<Touch, 3> touches{};
+        std::size_t count = 0;
+        double intrusion = 0;
+        for (const auto& [part, local, ballRadius] : {std::tuple{upperTorso, Vec3{0.02, 0, 0}, 0.13}, std::tuple{head, Vec3{}, 0.095}, std::tuple{lowerTorso, Vec3{}, 0.115}}) {
+            Body& b = body(part);
+            const Vec3 at = b.point(local);
+            const auto [volume, area] = lens(radius, ballRadius, length(at - centre));
+            if (volume <= 0)
+                continue;
+            intrusion += volume;
+            touches[count++] = {&b, at, area};
+        }
+        bagIntrusion = intrusion;
+        // The gas has the room the bodies leave it. With room to spare the fabric is slack and presses on nothing.
+        const double room = std::max(shape - intrusion, 0.05 * full);
+        const double absolute = std::max(atmosphere, bagMass * gasConstant * gasTemperature / room);
+        bagGauge = std::min(absolute - atmosphere, 250e3);
+        for (std::size_t i = 0; i < count; ++i) {
+            // A bag is a wide cushion: it pushes along its axis, and a head does not slide off it as off a ball.
+            const double force = bagGauge * touches[i].area;
+            touches[i].body->push(axis * force, touches[i].at);
+            if (touches[i].body == &body(upperTorso))
+                distributedChestLoad += force;
+        }
+        if (bagGauge > 0) {
+            const double density = (atmosphere + bagGauge) / (gasConstant * gasTemperature);
+            bagMass = std::max(0.0, bagMass - ventDischarge * bagVent() * std::sqrt(2 * density * bagGauge) * step);
+        }
+    }
     [[nodiscard]] Vec3 bagCentre(double radius) const {
         return airbagBase + forward * (0.5 * intrusionOfWheel()) - forward * (0.75 * radius) + Vec3{0, 0, seat.hasSteeringWheel ? 0.0 : 0.05};
     }
@@ -362,9 +430,9 @@ struct Occupant::State {
             *total += inWorld;
     }
 
-    /// Force of a sphere of the vehicle (the hub of the wheel, the airbag) on a sphere of a body. Returns its magnitude.
-    double sphereContact(const Motion& motion, Body& b, const Vec3& localCentre, double radius, const Vec3& other, double otherRadius, double pressure,
-                         double stiffness, double plateau, double damping, const Vec3* axis = nullptr) {
+    /// Force of a sphere of the vehicle (the hub of the wheel) on a sphere of a body. Returns its magnitude.
+    double sphereContact(const Motion& motion, Body& b, const Vec3& localCentre, double radius, const Vec3& other, double otherRadius, double stiffness,
+                         double plateau, double damping) {
         const Vec3 centre = b.point(localCentre);
         const Vec3 otherCentre = motion.world(other);
         const Vec3 d = centre - otherCentre;
@@ -372,20 +440,12 @@ struct Occupant::State {
         const double overlap = radius + otherRadius - distance;
         if (overlap <= 0 || distance < 1e-6)
             return 0;
-        // A bag is a wide cushion: it pushes along its axis, and a head does not slide off it as off a ball.
-        const Vec3 normal = axis ? motion.rotation.rotate(*axis) : d / distance;
+        const Vec3 normal = d / distance;
         const double closing = -dot(b.pointVelocity(centre) - motion.velocity(other), normal);
-        double force = 0;
-        if (pressure > 0) {
-            // A bag: its pressure over the area in contact, more while the body is driving gas out of it.
-            const double area = std::min(pi * overlap * 2 * radius * otherRadius / (radius + otherRadius), 1.3 * pi * radius * radius);
-            force = pressure * area * std::clamp(1 + 0.12 * closing, 0.0, 3.0);
-        } else {
-            force = stiffness * overlap;
-            if (force > plateau)
-                force = plateau + 0.15 * (force - plateau);
-            force = std::max(0.0, force + damping * closing);
-        }
+        double force = stiffness * overlap;
+        if (force > plateau)
+            force = plateau + 0.15 * (force - plateau);
+        force = std::max(0.0, force + damping * closing);
         b.push(normal * force, centre);
         return force;
     }
@@ -470,30 +530,22 @@ struct Occupant::State {
         // What stands in front of the chest and of the head.
         if (seat.hasSteeringWheel) {
             const Vec3 hub = wheel + forward * (0.5 * toeNow);
-            distributedChestLoad += sphereContact(motion, body(upperTorso), {0.02, 0, 0}, 0.13, hub, 0.10, 0, 150e3, 6000, 300);
-            sphereContact(motion, body(head), {}, 0.095, hub, 0.10, 0, 150e3, 6000, 300);
+            distributedChestLoad += sphereContact(motion, body(upperTorso), {0.02, 0, 0}, 0.13, hub, 0.10, 150e3, 6000, 300);
+            sphereContact(motion, body(head), {}, 0.095, hub, 0.10, 150e3, 6000, 300);
         } else {
             for (const auto& [part, radius] : {std::pair{upperTorso, 0.13}, std::pair{head, 0.095}})
                 if (dot(motion.initial(body(part).x) - hPoint, Vec3{0, 0, 1}) > 0.20)
                     planeContact(motion, body(part), {}, radius, dash, 100e3, 5000, 300, 0.3);
         }
-        if (setup.airbag && fired >= 0 && time >= fired) {
-            const double sinceFire = time - fired;
-            const double radius = bagRadius();
-            // The bag vents: its pressure falls once it is full.
-            const double pressure = (seat.hasSteeringWheel ? 45e3 : 30e3) * inflation(sinceFire, bagFill()) *
-                                    std::exp(-std::max(0.0, sinceFire - bagFill()) / 0.15);
-            const Vec3 centre = bagCentre(radius);
-            const Vec3 axis = forward * -1.0;
-            distributedChestLoad += sphereContact(motion, body(upperTorso), {0.02, 0, 0}, 0.13, centre, radius, pressure, 0, 0, 0, &axis);
-            sphereContact(motion, body(head), {}, 0.095, centre, radius, pressure, 0, 0, 0, &axis);
-        }
+        bagGauge = 0;
+        if (setup.airbag && fired >= 0 && time >= fired)
+            applyAirbag(motion);
         // Laminated glass gives under a head.
         planeContact(motion, body(head), {}, 0.095, windscreen, 200e3, 5000, 500, 0.3);
         // The door, with what the side structure pushes in; a side airbag stands between it and the occupant.
         Plane trim = door;
         trim.point += left * doorNow;
-        const bool cushioned = setup.airbag && sideFired >= 0 && time >= sideFired;
+        const bool cushioned = setup.sideAirbag && sideFired >= 0 && time >= sideFired;
         Plane bag = trim;
         bag.point += trim.normal * (0.09 * (cushioned ? inflation(time - sideFired, 0.012) : 0.0));
         for (const auto& [part, radius] : {std::pair{pelvis, 0.125}, std::pair{upperTorso, 0.13}, std::pair{head, 0.095},
@@ -538,7 +590,8 @@ struct Occupant::State {
         channels.shoulderBeltForce.push_back(beltForce / count);
         // Estimate: the ribs of the dummy give about 7 mm per kilonewton of shoulder belt, less under a spread load.
         channels.chestDeflection.push_back(chestLoad / count);
-        neckAxial = neckMoment = femurL = femurR = beltForce = chestLoad = 0;
+        channels.airbagPressure.push_back(bagPressure / count);
+        neckAxial = neckMoment = femurL = femurR = beltForce = chestLoad = bagPressure = 0;
     }
 
     void advanceFrame(const Frame& from, const Frame& to) {
@@ -565,6 +618,7 @@ struct Occupant::State {
             applyBelt(motion);
             applyJoints();
             beltForce += shoulderTension;
+            bagPressure += bagGauge;
             chestLoad += 0.007e-3 * shoulderTension + 0.003e-3 * distributedChestLoad;
             integrate();
             time += step;
@@ -627,6 +681,7 @@ Injuries Occupant::injuries() const {
     result.femurLeft = std::ranges::max(left);
     result.femurRight = std::ranges::max(right);
     result.shoulderBeltPeak = std::ranges::max(c.shoulderBeltForce);
+    result.airbagPeak = std::ranges::max(c.airbagPressure);
     result.neckTension = std::ranges::max(axial);
     // Nij: axial force and bending moment against the intercepts of the 50th percentile male.
     for (std::size_t i = 0; i < axial.size(); ++i) {

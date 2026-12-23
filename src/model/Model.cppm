@@ -203,7 +203,8 @@ enum class ScenarioKind : int {
 struct OccupantSetup {
     bool present = true;
     bool belted = true;
-    bool airbag = true;
+    bool airbag = true;      ///< the frontal airbag
+    bool sideAirbag = true;  ///< the side airbag
 };
 
 struct Scenario {

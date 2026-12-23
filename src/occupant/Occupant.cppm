@@ -50,6 +50,7 @@ struct InjuryChannels {
     std::vector<double> femurRight;
     std::vector<double> shoulderBeltForce;  ///< N
     std::vector<double> chestDeflection;    ///< m, estimated
+    std::vector<double> airbagPressure;     ///< Pa above the atmosphere, in the frontal airbag
     [[nodiscard]] std::size_t size() const { return headAcceleration.size(); }
 };
 
@@ -65,6 +66,7 @@ struct Injuries {
     double neckInjury = 0;        ///< Nij; limit 1
     double neckTension = 0;       ///< N
     double shoulderBeltPeak = 0;  ///< N
+    double airbagPeak = 0;        ///< Pa above the atmosphere
     double headRisk = 0;          ///< probability of an AIS 3+ injury
     double chestRisk = 0;
     double neckRisk = 0;

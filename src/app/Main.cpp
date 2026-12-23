@@ -39,7 +39,7 @@ int usage() {
     std::println("render: --png <file> [--time <s>] [--mode wireframe|hiddenLine|shaded|plasticStrain|stress|deformation|xray|realistic]");
     std::println("        [--width <px>] [--height <px>] [--yaw <deg>] [--pitch <deg>] [--distance <m>] [--no-obstacle]");
     std::println("        [--sequence <n>]   n pictures from the start to --time, numbered");
-    std::println("  --unbelted  --no-airbag  --no-passenger");
+    std::println("  --unbelted  --no-airbag (frontal and side)  --no-side-airbag  --no-passenger");
     return 2;
 }
 
@@ -130,8 +130,10 @@ int main(int argc, char** argv) {
             dummyPath = value();
         } else if (arguments[i] == "--unbelted") {
             scenario.driver.belted = scenario.passenger.belted = false;
+        } else if (arguments[i] == "--no-side-airbag") {
+            scenario.driver.sideAirbag = scenario.passenger.sideAirbag = false;
         } else if (arguments[i] == "--no-airbag") {
-            scenario.driver.airbag = scenario.passenger.airbag = false;
+            scenario.driver.airbag = scenario.passenger.airbag = scenario.driver.sideAirbag = scenario.passenger.sideAirbag = false;
         } else if (arguments[i] == "--no-passenger") {
             scenario.passenger.present = false;
         } else if (arguments[i] == "--csv") {
@@ -238,19 +240,19 @@ int main(int argc, char** argv) {
                              seat == 0 ? "driver" : "passenger", setups[seat].belted ? "belted" : "unbelted", setups[seat].airbag ? ", airbag" : "",
                              injuries.hic15, injuries.chestClip, injuries.chestDeflection * 1000, injuries.femurLeft / 1000, injuries.femurRight / 1000,
                              injuries.neckInjury, injuries.shoulderBeltPeak / 1000);
-                std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms", injuries.hicStart * 1000,
-                             injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000);
+                std::println("  HIC window {:.1f} to {:.1f} ms, head peak {:.0f} g, restraints fired at {:.1f} ms, airbag up to {:.0f} kPa above the atmosphere",
+                             injuries.hicStart * 1000, injuries.hicEnd * 1000, injuries.headPeak, occupant.fireTime() * 1000, injuries.airbagPeak / 1000);
                 std::println("  risk: head {:.1f} %, chest {:.1f} %, neck {:.1f} %, femur {:.1f} %, combined {:.1f} %", injuries.headRisk * 100,
                              injuries.chestRisk * 100, injuries.neckRisk * 100, injuries.femurRisk * 100, injuries.combinedRisk * 100);
             }
         if (!injuryPath.empty()) {
-            std::string text = "time_s,occupant,head_g,chest_g,neck_axial_N,neck_moment_Nm,femur_left_N,femur_right_N,shoulder_belt_N,chest_deflection_m\n";
+            std::string text = "time_s,occupant,head_g,chest_g,neck_axial_N,neck_moment_Nm,femur_left_N,femur_right_N,shoulder_belt_N,chest_deflection_m,airbag_gauge_Pa\n";
             for (std::size_t o = 0; o < occupants.size(); ++o) {
                 const InjuryChannels& c = occupants[o].channels();
                 for (std::size_t i = 0; i < c.size(); ++i)
-                    text += std::format("{:.4f},{},{:.2f},{:.2f},{:.0f},{:.1f},{:.0f},{:.0f},{:.0f},{:.4f}\n", static_cast<double>(i) * c.period, o,
+                    text += std::format("{:.4f},{},{:.2f},{:.2f},{:.0f},{:.1f},{:.0f},{:.0f},{:.0f},{:.4f},{:.0f}\n", static_cast<double>(i) * c.period, o,
                                         c.headAcceleration[i], c.chestAcceleration[i], c.neckAxialForce[i], c.neckMoment[i], c.femurLeft[i],
-                                        c.femurRight[i], c.shoulderBeltForce[i], c.chestDeflection[i]);
+                                        c.femurRight[i], c.shoulderBeltForce[i], c.chestDeflection[i], c.airbagPressure[i]);
             }
             if (!save(injuryPath, text))
                 return 1;

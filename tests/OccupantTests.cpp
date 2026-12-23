@@ -78,6 +78,7 @@ int main() {
         for (const OccupantFrame& frame : occupant.frames())
             bag = std::max(bag, frame.airbagRadius);
         suite.check(bag > 0.25f, "the airbag inflates");
+        suite.within(occupant.injuries().airbagPeak, 5e3, 80e3, "the dummy raises the pressure of the bag, Pa");
         bool finite = true;
         for (const OccupantFrame& frame : occupant.frames())
             for (const Pose& pose : frame.bodies)
@@ -85,6 +86,46 @@ int main() {
         suite.check(finite, "finite poses");
         const Injuries passenger = injuriesOf(simulation, 1, {});
         suite.within(passenger.hic15, 10.0, 1000.0, "HIC15 of the passenger");
+    });
+
+    suite.test("the airbag is a volume of gas that the dummy compresses", [&] {
+        const Simulation simulation = run(scenarioPreset(ScenarioKind::fullWidthFrontal));
+        const Injuries belted = injuriesOf(simulation, 0, {.present = true, .belted = true, .airbag = true});
+        const Injuries unbelted = injuriesOf(simulation, 0, {.present = true, .belted = false, .airbag = true});
+        const Injuries bare = injuriesOf(simulation, 0, {.present = true, .belted = false, .airbag = false});
+        suite.check(unbelted.airbagPeak > 1.2 * belted.airbagPeak,
+                    std::format("an unbelted driver loads the bag more ({:.0f} against {:.0f} kPa)", unbelted.airbagPeak / 1000, belted.airbagPeak / 1000));
+        suite.check(unbelted.hic15 < 0.6 * bare.hic15, std::format("the bag spares the head of an unbelted driver (HIC15 {:.0f} against {:.0f})", unbelted.hic15, bare.hic15));
+        suite.check(unbelted.neckInjury < bare.neckInjury, "and the neck");
+
+        // Switched off, there is no bag: nothing drawn, no pressure.
+        Occupant without(simulation.scene(), 0, {.present = true, .belted = true, .airbag = false});
+        without.follow(simulation.frames());
+        float drawn = 0;
+        for (const OccupantFrame& frame : without.frames())
+            drawn = std::max(drawn, frame.airbagRadius);
+        suite.check(drawn == 0.0f, "an airbag switched off is not deployed");
+        suite.check(without.injuries().airbagPeak == 0.0, "and holds no pressure");
+        suite.within(without.fireTime(), 0.005, 0.030, "the pretensioner still fires, s");
+
+        // Its vents empty it: long after the impact it has gone slack.
+        Scenario longer = scenarioPreset(ScenarioKind::fullWidthFrontal);
+        longer.duration = 0.30;
+        const Simulation later = run(longer);
+        Occupant driver(later.scene(), 0, {});
+        driver.follow(later.frames());
+        float fullest = 0;
+        for (const OccupantFrame& frame : driver.frames())
+            fullest = std::max(fullest, frame.airbagRadius);
+        suite.check(driver.frames().back().airbagRadius < 0.97f * fullest,
+                    std::format("the bag vents ({:.3f} m at its fullest, {:.3f} m after 300 ms)", fullest, driver.frames().back().airbagRadius));
+        suite.check(driver.channels().airbagPressure.back() < 0.5 * driver.injuries().airbagPeak, "and its pressure falls");
+
+        // The side airbag is switched off on its own.
+        const Simulation side = run(scenarioPreset(ScenarioKind::sidePole));
+        const Injuries cushioned = injuriesOf(side, 0, {.present = true, .belted = true, .airbag = true, .sideAirbag = true});
+        const Injuries uncushioned = injuriesOf(side, 0, {.present = true, .belted = true, .airbag = true, .sideAirbag = false});
+        suite.check(cushioned.hic15 < uncushioned.hic15, std::format("a side airbag spares the head against a pole (HIC15 {:.0f} against {:.0f})", cushioned.hic15, uncushioned.hic15));
     });
 
     suite.test("injury risk grows with the criterion", [&] {
