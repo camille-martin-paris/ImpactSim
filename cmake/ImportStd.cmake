@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+# `import std;` is behind an experimental gate of CMake whose key depends on the CMake series. It must be set before project().
+if(NOT DEFINED CMAKE_EXPERIMENTAL_CXX_IMPORT_STD)
+    if(CMAKE_VERSION VERSION_GREATER_EQUAL "4.4")
+        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "f35a9ac6-8463-4d38-8eec-5d6008153e7d")
+    elseif(CMAKE_VERSION VERSION_GREATER_EQUAL "4.3")
+        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
+    else()
+        set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "d0edc3af-4c50-42ea-a356-e2862fe7a444")
+    endif()
+endif()
+
+# With Clang, libc++ must be the standard library (libstdc++ has no module manifest Clang can use), and the LLVM of Homebrew
+# ships its manifest beside the compiler without telling Clang where.
+set(_impactsim_compiler "${CMAKE_CXX_COMPILER}")
+if(NOT _impactsim_compiler)
+    set(_impactsim_compiler "$ENV{CXX}")
+endif()
+if(_impactsim_compiler MATCHES "clang" AND NOT _impactsim_compiler MATCHES "clang-cl" AND NOT DEFINED CMAKE_CXX_STDLIB_MODULES_JSON)
+    if(NOT IS_ABSOLUTE "${_impactsim_compiler}")
+        find_program(_impactsim_clang "${_impactsim_compiler}" NO_CACHE)
+        set(_impactsim_compiler "${_impactsim_clang}")
+    endif()
+    if(EXISTS "${_impactsim_compiler}")
+        execute_process(COMMAND "${_impactsim_compiler}" -stdlib=libc++ -print-file-name=libc++.modules.json
+            OUTPUT_VARIABLE _impactsim_manifest OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(NOT IS_ABSOLUTE "${_impactsim_manifest}" OR NOT EXISTS "${_impactsim_manifest}")
+            file(REAL_PATH "${_impactsim_compiler}" _impactsim_real)
+            get_filename_component(_impactsim_bin "${_impactsim_real}" DIRECTORY)
+            foreach(_candidate "${_impactsim_bin}/../lib/c++/libc++.modules.json" "${_impactsim_bin}/../lib/libc++.modules.json"
+                    "${_impactsim_bin}/../share/libc++/v1/libc++.modules.json")
+                cmake_path(NORMAL_PATH _candidate)
+                if(EXISTS "${_candidate}")
+                    set(CMAKE_CXX_STDLIB_MODULES_JSON "${_candidate}" CACHE FILEPATH "Module manifest of libc++")
+                    break()
+                endif()
+            endforeach()
+        endif()
+    endif()
+endif()

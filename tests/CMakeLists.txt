@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+impactsim_module_library(impactsim_testing MODULES Testing.cppm)
+
+# impactsim_test(<name> <source> <libraries...>): one executable per suite, run by CTest.
+function(impactsim_test name source)
+    add_executable(${name} ${source})
+    set_target_properties(${name} PROPERTIES CXX_SCAN_FOR_MODULES ON CXX_MODULE_STD ON)
+    target_link_libraries(${name} PRIVATE impactsim_testing impactsim_warnings ${ARGN})
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+impactsim_test(core_tests CoreTests.cpp impactsim_core)

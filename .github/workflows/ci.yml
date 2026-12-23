@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned: `import std;` is behind an experimental gate of CMake whose key depends on the CMake series (cmake/ImportStd.cmake).
+  CMAKE_VERSION: "4.3.6"
+  CMAKE_LINUX_SHA256: fba967b44c7b40f155f9492dacb5477aab8333699986e1e07a7d90803aba7219
+
+jobs:
+  linux-gcc:
+    name: Linux, GCC 16.1
+    runs-on: ubuntu-latest
+    container: gcc:16.1.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Ninja and the pinned CMake
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build wget git curl ca-certificates
+          archive="${RUNNER_TEMP}/cmake.tar.gz"
+          wget -q -O "$archive" "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"
+          echo "${CMAKE_LINUX_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Set up cppmcache
+        id: cppmcache
+        uses: ambroise-leclerc/cppmcache@2d199c4dcabf9693e2e80df6bee686abdb4e68f6 # v0.8.0
+        with:
+          on-download-failure: continue
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Cache statistics
+        if: always()
+        run: cppmcache -s || true
+
+  windows-msvc:
+    name: Windows, MSVC
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ env.CMAKE_VERSION }}
+      - name: Install Ninja
+        run: choco install ninja --no-progress -y
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - name: Set up cppmcache
+        uses: ambroise-leclerc/cppmcache@2d199c4dcabf9693e2e80df6bee686abdb4e68f6 # v0.8.0
+        with:
+          on-download-failure: continue
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=cl
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  macos-clang:
+    name: macOS, Clang with libc++
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jwlawson/actions-setup-cmake@0d6a7d60b009d01c9e7523be22153ff8f19460d3 # v2.2.0
+        with:
+          cmake-version: ${{ env.CMAKE_VERSION }}
+      # The Clang of Xcode has no `std` module: the build needs an upstream LLVM.
+      - name: Install upstream LLVM and Ninja
+        run: |
+          set -euo pipefail
+          brew install llvm@21 ninja
+          echo "LLVM_ROOT=$(brew --prefix llvm@21)" >> "$GITHUB_ENV"
+      - name: Set up cppmcache
+        uses: ambroise-leclerc/cppmcache@2d199c4dcabf9693e2e80df6bee686abdb4e68f6 # v0.8.0
+        with:
+          on-download-failure: continue
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_COMPILER=${LLVM_ROOT}/bin/clang++"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
