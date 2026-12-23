@@ -188,6 +188,25 @@ tools/capture-interface.py build/release/bin/impactsim docs/interface.fr.gif --l
 
 Après modification d'un shader, `tools/compile-shaders.py` (qui demande `glslang`) régénère `src/render/Shaders.inc`.
 
+## Vitrages
+
+Le vitrage de la caisse est fait de panneaux : un pare-brise feuilleté, des vitres latérales et une lunette trempées. Un
+panneau se brise quand la structure déforme l'un de ses éléments au-delà de ce que le verre supporte, quand l'obstacle
+l'atteint, ou quand son encadrement est déformé ou gauchi au-delà de ce qu'une feuille de verre peut suivre (la limite en
+flexion est celle d'une feuille dont la surface atteint la résistance du verre). Les deux derniers critères se lisent sur
+les positions des nœuds, et valent donc pour les quatre méthodes.
+
+- **Le verre feuilleté** se fissure et reste sur son intercalaire : les fissures partent de l'endroit où le verre a cédé
+  et gagnent, d'une rangée d'éléments par milliseconde, le verre qui est déformé. Les vues réaliste et ombrée le montrent
+  craquelé.
+- **Le verre trempé** part d'un coup : le panneau entier quitte la structure, qui perd sa raideur, et devient des éclats
+  qui gardent la vitesse qu'avait le verre, se dispersent un peu et tombent au sol.
+
+`impactsim run` indique les panneaux brisés et à quel instant ; l'interface les liste sous les chiffres de la structure.
+La quantité de verre brisé dépend de la méthode, chacune donnant sa raideur au pavillon : les éléments finis gardent
+l'habitacle rigide et brisent peu de verre en choc frontal, là où les modèles masses-liaisons et par positions en brisent
+la plus grande partie.
+
 ## Deux véhicules
 
 `vehicleToVehicle` lance deux véhicules l'un contre l'autre, de face : n'importe lequel des quatre contre n'importe quel
@@ -236,6 +255,9 @@ répertoire `ui` devant ceux qui sont embarqués.
 - Les mannequins suivent l'habitacle sans agir sur lui. L'enfoncement thoracique est estimé à partir des efforts, non
   mesuré sur une cage déformable. Les critères sont ceux d'un choc frontal : en choc latéral ils ne sont pas pertinents.
 - L'intrusion en choc latéral contre poteau est probablement surestimée.
+- Le verre se brise sur des critères de déformation, non de contrainte sur un défaut : l'instant de rupture d'un panneau
+  est indicatif. Les éclats sont dessinés plus gros que ceux d'une vraie vitre, ne heurtent que le sol et traversent le
+  véhicule en tombant.
 - Deux véhicules se rencontrent sur un plan rigide : ni chevauchement ni encastrement, pas d'imbrication des structures,
   chocs frontaux uniquement, pas de mannequins dans le véhicule adverse. Dans l'interface, la caméra qui suit le véhicule
   suit le premier.

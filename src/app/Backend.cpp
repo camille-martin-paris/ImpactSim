@@ -60,7 +60,9 @@ struct OccupantResults {
 /// What a simulation has computed so far, as the other threads see it.
 struct Published {
     std::vector<std::shared_ptr<const Frame>> frames;
-    std::vector<float> triangleFailure;
+    std::vector<float> triangleFailure, triangleCrack;
+    std::shared_ptr<const std::vector<Shard>> shards;
+    std::vector<std::pair<std::string, float>> glazing;  ///< the panes that broke: name and time
     Channels channels;
     std::vector<double> filtered;
     Summary summary;
@@ -105,6 +107,15 @@ struct Run {
                 next.filtered = simulation->filteredAcceleration();
                 next.summary = simulation->summary();
                 next.triangleFailure.assign_range(simulation->triangleFailure());
+                {
+                    const Glazing& glazing = simulation->glazing();
+                    next.triangleCrack = glazing.cracked;
+                    next.shards = std::make_shared<const std::vector<Shard>>(glazing.shards);
+                    const std::size_t own = simulation->scene().vehicle.panes.size();
+                    for (std::size_t pane = 0; pane < glazing.panes.size(); ++pane)
+                        if (glazing.broken[pane] != std::numeric_limits<float>::infinity())
+                            next.glazing.emplace_back(std::format("{}{}", pane >= own ? "opponent." : "", name(glazing.panes[pane].kind)), glazing.broken[pane]);
+                }
                 next.progress = simulation->progress();
                 next.finished = !more;
                 next.diverged = simulation->diverged();
@@ -235,7 +246,8 @@ struct Backend::State {
     static Picture draw(Renderer& renderer, const Run& subject, const ViewRequest& request) {
         std::shared_ptr<const Frame> before, after;
         std::vector<OccupantFrame> occupants;
-        std::vector<float> failure;
+        std::vector<float> failure, crack;
+        std::shared_ptr<const std::vector<Shard>> shards;
         double fraction = 0;
         {
             const std::scoped_lock lock(subject.mutex);
@@ -255,6 +267,8 @@ struct Backend::State {
                 occupants.push_back(a == b || fraction < 1e-6 ? occupant.frames[a] : between(occupant.frames[a], occupant.frames[b], fraction));
             }
             failure = p.triangleFailure;
+            crack = p.triangleCrack;
+            shards = p.shards;
         }
         std::optional<Frame> mixed;
         if (before != after && fraction > 1e-6)
@@ -266,7 +280,7 @@ struct Backend::State {
         // Two vehicles take more room than one: the same setting of the camera shows them both.
         if (subject.simulation->scene().opponent)
             options.camera.distance *= 1.5;
-        const Image image = renderer.draw({&subject.simulation->scene(), &frame, failure, occupants}, options);
+        const Image image = renderer.draw({&subject.simulation->scene(), &frame, failure, occupants, crack, shards ? std::span<const Shard>(*shards) : std::span<const Shard>{}}, options);
         Picture picture;
         picture.width = image.width;
         picture.height = image.height;
@@ -395,6 +409,10 @@ std::string Backend::status() const {
             const Mesh& mesh = run->simulation->scene().vehicle.mesh;
             json += std::format(",\"nodes\":{},\"triangles\":{},\"links\":{}", mesh.nodes.size(), mesh.triangles.size(), mesh.links.size());
         }
+        json += ",\"glazing\":[";
+        for (std::size_t i = 0; i < p.glazing.size(); ++i)
+            json += std::format("{}[{},{}]", i ? "," : "", jsonText(p.glazing[i].first), number(p.glazing[i].second * 1000));
+        json += "]";
         json += std::format(",\"summary\":{{\"initialEnergy\":{},\"peakDeceleration\":{},\"meanDeceleration\":{},\"dynamicCrush\":{},\"velocityChange\":{},"
                             "\"reboundVelocity\":{},\"timeOfZeroVelocity\":{},\"peakBarrierForce\":{},\"energyError\":{},\"redistributedMass\":{},\"timeStep\":{},"
                             "\"steps\":{},\"wallTime\":{},\"opponentVelocityChange\":{},\"opponentPeakDeceleration\":{},\"opponentCrush\":{},\"momentumError\":{}}}",

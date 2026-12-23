@@ -112,5 +112,25 @@ int main() {
         suite.check(text.contains("g windscreen") && text.contains("g front_rails"));
     });
 
+    suite.test("the glazing is made of panes: a laminated windscreen and tempered windows", [&] {
+        for (int kind = 0; kind < 4; ++kind) {
+            VehicleSpec spec = vehicleSpec(static_cast<VehicleKind>(kind));
+            spec.meshSize = 0.15;
+            const Vehicle vehicle = buildVehicle(spec);
+            std::size_t glass = 0, inPanes = 0;
+            for (const Triangle& triangle : vehicle.mesh.triangles)
+                glass += vehicle.mesh.parts[triangle.part].kind == PartKind::glass;
+            bool windscreen = false, sides = true;
+            for (const Pane& pane : vehicle.panes) {
+                inPanes += pane.triangles.size();
+                windscreen = windscreen || (pane.kind == PaneKind::windscreen && pane.laminated);
+                const Material& material = vehicle.mesh.materials[vehicle.mesh.parts[vehicle.mesh.triangles[pane.triangles.front()].part].material];
+                sides = sides && material.brittle && (pane.laminated == (pane.kind == PaneKind::windscreen));
+            }
+            suite.check(windscreen && sides, std::format("{}: one laminated windscreen, the rest tempered", spec.name));
+            suite.check(glass > 0 && glass == inPanes, std::format("every element of glass belongs to a pane ({} of {})", inPanes, glass));
+        }
+    });
+
     return suite.result();
 }

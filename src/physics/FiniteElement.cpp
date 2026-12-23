@@ -173,6 +173,15 @@ public:
                 nodeArea[node] += element.area;
     }
 
+    void release(std::span<const std::uint32_t> triangles) override {
+        StructuralSolver::release(triangles);
+        for (const std::uint32_t triangle : triangles)
+            if (triangle < elements.size()) {
+                elements[triangle].failed = true;
+                elements[triangle].stress = 0;
+            }
+    }
+
     void nodalFields(std::span<float> plasticStrain, std::span<float> stress) const override {
         std::ranges::fill(plasticStrain, 0.0f);
         std::ranges::fill(stress, 0.0f);

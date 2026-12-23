@@ -209,6 +209,11 @@ function refresh() {
     tile.children[2].textContent = unit;
     return tile;
   }));
+  const broken = (s.glazing || []).map(([name, ms]) => {
+    const theirs = name.startsWith("opponent."), pane = theirs ? name.slice(9) : name;
+    return `${t("pane." + pane)}${theirs ? ` (${t("series.opponent").toLowerCase()})` : ""} ${t(pane === "windscreen" ? "glazing.cracked" : "glazing.shattered")} ${format(ms)} ms`;
+  });
+  $("glazing-facts").textContent = `${t("glazing")} : ${broken.length ? broken.join(" · ") : t("glazing.intact")}`.replace(" :", language === "fr" ? " :" : ":");
   $("run-facts").textContent = s.nodes ? t("facts", { nodes: format(s.nodes), triangles: format(s.triangles), links: format(s.links), step: format(m.timeStep * 1e6, 1),
     steps: format(m.steps), wall: format(m.wallTime, 1), mass: format(m.redistributedMass * 100, 1) }) : "";
   const veil = $("veil");

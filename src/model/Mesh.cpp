@@ -11,7 +11,8 @@ Material mildSteel() { return {"mild steel", 7850, 210e9, 0.30, 180e6, 1.2e9}; }
 Material highStrengthSteel() { return {"dual-phase steel", 7850, 210e9, 0.30, 420e6, 1.8e9}; }
 Material boronSteel() { return {"press-hardened steel", 7850, 210e9, 0.30, 1100e6, 2.5e9}; }
 Material aluminium() { return {"cast aluminium", 2700, 70e9, 0.33, 240e6, 0.6e9}; }
-Material glass() { return {"laminated glass", 2500, 70e9, 0.22, 60e6, 0.0, 0.004, true}; }
+Material laminatedGlass() { return {"laminated glass", 2500, 70e9, 0.22, 60e6, 0.0, 0.004, true}; }
+Material temperedGlass() { return {"tempered glass", 2500, 70e9, 0.22, 120e6, 0.0, 0.006, true}; }
 Material polymer() { return {"polypropylene", 950, 1.6e9, 0.40, 28e6, 0.05e9}; }
 Material rubber() { return {"tyre", 1150, 0.08e9, 0.45, 12e6, 0.02e9}; }
 }  // namespace materials
@@ -120,6 +121,18 @@ std::string_view name(ObstacleKind kind) {
     case ObstacleKind::pole: return "pole";
     }
     return "rigidWall";
+}
+
+std::string_view name(PaneKind kind) {
+    switch (kind) {
+    case PaneKind::windscreen: return "windscreen";
+    case PaneKind::rearWindow: return "rearWindow";
+    case PaneKind::frontLeft: return "frontLeft";
+    case PaneKind::frontRight: return "frontRight";
+    case PaneKind::rearLeft: return "rearLeft";
+    case PaneKind::rearRight: return "rearRight";
+    }
+    return "windscreen";
 }
 
 }  // namespace impactsim

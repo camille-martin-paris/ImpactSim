@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
             for (const Occupant& dummy : dummies)
                 occupants.push_back(dummy.frames()[std::min(index, dummy.frames().size() - 1)]);
             const auto started = std::chrono::steady_clock::now();
-            image = renderer->draw({&simulation.scene(), &frames[index], simulation.triangleFailure(), occupants}, view);
+            image = renderer->draw({&simulation.scene(), &frames[index], simulation.triangleFailure(), occupants, simulation.glazing().cracked, simulation.glazing().shards}, view);
             spent += std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
             std::filesystem::path target = path;
             if (sequence > 1)
@@ -250,6 +250,25 @@ int main(int argc, char** argv) {
                          simulation.scene().opponent->vehicle.spec.name, simulation.scene().opponent->vehicle.mesh.totalMass(),
                          toKilometresPerHour(scenario.opponentSpeed), toKilometresPerHour(summary.opponentVelocityChange), summary.opponentPeakDeceleration,
                          summary.opponentCrush * 1000, summary.momentumError * 100);
+        {
+            // The glazing: what cracked, what shattered, and when.
+            const Glazing& glazing = simulation.glazing();
+            const std::size_t own = simulation.scene().vehicle.panes.size();
+            std::string text;
+            for (std::size_t p = 0; p < glazing.panes.size(); ++p) {
+                if (glazing.broken[p] == std::numeric_limits<float>::infinity())
+                    continue;
+                const Pane& pane = glazing.panes[p];
+                std::size_t cracked = 0;
+                for (const std::uint32_t triangle : pane.triangles)
+                    cracked += glazing.cracked[triangle] != std::numeric_limits<float>::infinity();
+                text += std::format("{}{}{} {} at {:.0f} ms", text.empty() ? "" : "; ", p >= own ? "opponent " : "", name(pane.kind),
+                                    pane.laminated ? std::format("cracked over {:.0f} %", 100.0 * static_cast<double>(cracked) / static_cast<double>(pane.triangles.size()))
+                                                   : std::string("shattered"),
+                                    glazing.broken[p] * 1000);
+            }
+            std::println("glazing: {}", text.empty() ? std::string("intact") : text + std::format("; {} shards", glazing.shards.size()));
+        }
         std::vector<Occupant> occupants;
         const std::array setups{scenario.driver, scenario.passenger};
         for (std::size_t seat = 0; seat < setups.size(); ++seat)

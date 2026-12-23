@@ -84,6 +84,13 @@ public:
         return sum;
     }
 
+    /// Takes triangles out of the structure, as if they had failed now: a pane of tempered glass that has shattered.
+    virtual void release(std::span<const std::uint32_t> triangles) {
+        for (const std::uint32_t triangle : triangles)
+            if (triangle < failure.size())
+                failure[triangle] = std::min(failure[triangle], static_cast<float>(now));
+    }
+
     void setVelocity(const Vec3& velocity) { std::ranges::fill(v, velocity); }
     void setVelocity(std::size_t node, const Vec3& velocity) { v[node] = velocity; }
     void setPosition(std::size_t node, const Vec3& position) { x[node] = position; }
@@ -122,6 +129,29 @@ struct Frame {
     std::vector<float> barrierCrush;   ///< per cell of a deformable barrier, m
     Pose cabin;                        ///< the passenger cell, relative to its pose before the impact
     Pose opponentCabin;                ///< that of the opponent, in a vehicle-to-vehicle impact
+};
+
+// -------------------------------------------------------------------------------------------------------------- glazing
+
+/// A piece of a pane of tempered glass that has shattered: it leaves with the velocity the pane had, and falls.
+struct Shard {
+    Vec3f position, velocity;  ///< when the pane broke
+    float time = 0;            ///< s
+    float size = 0.03f;        ///< m
+    std::uint32_t seed = 0;    ///< tells the shards apart: how each one is turned
+
+    /// Where the shard is at `instant`, s: a free fall down to the ground, where it stays.
+    [[nodiscard]] Vec3f at(double instant) const;
+};
+
+/// The state of the glazing of the vehicles of a scene. Laminated glass cracks and stays; tempered glass leaves its frame
+/// whole, as shards.
+struct Glazing {
+    std::vector<Pane> panes;      ///< of the vehicle, then of its opponent; their triangles are those of the mesh of the scene
+    std::vector<float> broken;    ///< when each pane first broke, s, or infinity
+    std::vector<float> cracked;   ///< for each triangle of the mesh: when it cracked, or infinity
+    std::vector<float> gone;      ///< for each triangle of the mesh: when it left the structure, or infinity
+    std::vector<Shard> shards;
 };
 
 /// Time histories sampled every `period` seconds.
@@ -178,7 +208,9 @@ public:
     [[nodiscard]] const Scene& scene() const;
     [[nodiscard]] const std::vector<Frame>& frames() const;
     [[nodiscard]] const Channels& channels() const;
+    /// When each triangle left the structure, or infinity: a ruptured element, a piece of a pane that shattered.
     [[nodiscard]] std::span<const float> triangleFailure() const;
+    [[nodiscard]] const Glazing& glazing() const;
     /// Figures of merit of the run so far.
     [[nodiscard]] Summary summary() const;
     /// The acceleration of the passenger cell filtered to CFC 60, g.

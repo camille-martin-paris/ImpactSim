@@ -67,6 +67,34 @@ struct Body {
     }
 };
 
+Vec3f Shard::at(double instant) const {
+    constexpr double rest = 0.004;  // a shard lies flat on the ground
+    const double elapsed = instant - static_cast<double>(time);
+    if (elapsed <= 0)
+        return position;
+    const double height = static_cast<double>(position.z) - rest, rise = velocity.z;
+    // The fall ends when the shard meets the ground.
+    const double landing = height <= 0 ? 0.0 : (rise + std::sqrt(rise * rise + 2 * standardGravity * height)) / standardGravity;
+    const double t = std::min(elapsed, landing);
+    const auto ft = static_cast<float>(t);
+    return {position.x + velocity.x * ft, position.y + velocity.y * ft,
+            static_cast<float>(elapsed >= landing ? std::min(rest, double{position.z}) : double{position.z} + rise * t - 0.5 * standardGravity * t * t)};
+}
+
+namespace {
+
+/// A number in [0, 1) that follows from `seed` alone.
+double scatter(std::uint32_t seed) {
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    seed ^= seed >> 16;
+    return static_cast<double>(seed) / 4294967296.0;
+}
+
+}  // namespace
+
 struct Simulation::State {
     Scenario scenario;
     Scene scene;
@@ -75,7 +103,269 @@ struct Simulation::State {
     std::unique_ptr<StructuralSolver>& solver = body.solver;
     std::vector<Frame> frames;
     Channels channels;
-    std::vector<float> failure;  ///< of the triangles of both vehicles
+    std::vector<float> failure;  ///< of the triangles of both vehicles, as the solvers report it
+    Glazing glazing;
+    std::vector<std::vector<std::vector<std::uint32_t>>> paneNeighbours;  ///< for each triangle of a pane, those that touch it
+    std::vector<std::int32_t> paneOf;  ///< the pane of each triangle, or -1
+
+    /// The frame of a pane: the nodes its glass shares with the body, laid out in the plane of the pane.
+    struct Aperture {
+        std::vector<std::uint32_t> frame, nodes;  ///< nodes of the edge of the pane, and all its nodes
+        std::vector<std::array<double, 3>> layout;  ///< of each frame node: two coordinates in the plane and its height above it
+        std::array<double, 3> metric{};             ///< inverse of the sum of the squares of the layout
+        Vec3 centre;
+        double reach = 0;       ///< largest distance of a frame node from the centre, m
+        double strain = 0;      ///< what the glass takes in its plane
+        double curvature = 0;   ///< 1/m, what it takes in bending
+    };
+    std::vector<Aperture> apertures;
+
+    void prepareGlazing() {
+        const Mesh& mesh = scene.vehicle.mesh;
+        glazing.panes = scene.vehicle.panes;
+        if (scene.opponent)
+            for (Pane pane : scene.opponent->vehicle.panes) {
+                for (std::uint32_t& triangle : pane.triangles)
+                    triangle += scene.opponent->firstTriangle;
+                glazing.panes.push_back(std::move(pane));
+            }
+        glazing.broken.assign(glazing.panes.size(), physics::never);
+        glazing.cracked.assign(mesh.triangles.size(), physics::never);
+        glazing.gone.assign(mesh.triangles.size(), physics::never);
+        failure.assign(mesh.triangles.size(), physics::never);
+        paneOf.assign(mesh.triangles.size(), -1);
+        for (std::size_t p = 0; p < glazing.panes.size(); ++p) {
+            const Pane& pane = glazing.panes[p];
+            std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> around;
+            for (std::uint32_t i = 0; i < pane.triangles.size(); ++i) {
+                paneOf[pane.triangles[i]] = static_cast<std::int32_t>(p);
+                for (const std::uint32_t node : mesh.triangles[pane.triangles[i]].nodes)
+                    around[node].push_back(i);
+            }
+            apertures.push_back(apertureOf(pane, around));
+            std::vector<std::vector<std::uint32_t>>& neighbours = paneNeighbours.emplace_back(pane.triangles.size());
+            for (std::uint32_t i = 0; i < pane.triangles.size(); ++i)
+                for (const std::uint32_t node : mesh.triangles[pane.triangles[i]].nodes)
+                    for (const std::uint32_t other : around[node])
+                        if (other != i && std::ranges::find(neighbours[i], other) == neighbours[i].end())
+                            neighbours[i].push_back(other);
+        }
+    }
+
+    [[nodiscard]] Aperture apertureOf(const Pane& pane, const std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>& around) const {
+        const Mesh& mesh = scene.vehicle.mesh;
+        Aperture aperture;
+        std::unordered_set<std::uint32_t> shared;
+        for (std::uint32_t t = 0; t < mesh.triangles.size(); ++t)
+            if (mesh.parts[mesh.triangles[t].part].kind != PartKind::glass)
+                for (const std::uint32_t node : mesh.triangles[t].nodes)
+                    if (around.contains(node))
+                        shared.insert(node);
+        Vec3 normal;
+        for (const std::uint32_t t : pane.triangles) {
+            const auto& n = mesh.triangles[t].nodes;
+            normal += cross(mesh.nodes[n[1]] - mesh.nodes[n[0]], mesh.nodes[n[2]] - mesh.nodes[n[0]]);
+        }
+        normal = normalized(normal, Vec3{0, 0, 1});
+        for (const auto& [node, triangles] : around) {
+            aperture.nodes.push_back(node);
+            if (shared.contains(node))
+                aperture.frame.push_back(node);
+        }
+        std::ranges::sort(aperture.nodes);
+        std::ranges::sort(aperture.frame);
+        if (aperture.frame.size() < 4)
+            return aperture;
+        for (const std::uint32_t node : aperture.frame)
+            aperture.centre += mesh.nodes[node] / static_cast<double>(aperture.frame.size());
+        const Vec3 u = normalized(cross(normal, std::abs(normal.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0})), w = cross(normal, u);
+        double uu = 0, uw = 0, ww = 0;
+        for (const std::uint32_t node : aperture.frame) {
+            const Vec3 d = mesh.nodes[node] - aperture.centre;
+            const std::array<double, 3> at{dot(d, u), dot(d, w), dot(d, normal)};
+            aperture.layout.push_back(at);
+            uu += at[0] * at[0];
+            uw += at[0] * at[1];
+            ww += at[1] * at[1];
+            aperture.reach = std::max(aperture.reach, std::hypot(at[0], at[1]));
+        }
+        const double determinant = uu * ww - uw * uw;
+        if (determinant < 1e-12) {
+            aperture.frame.clear();
+            return aperture;
+        }
+        aperture.metric = {ww / determinant, -uw / determinant, uu / determinant};
+        const Part& part = mesh.parts[mesh.triangles[pane.triangles.front()].part];
+        const Material& material = mesh.materials[part.material];
+        aperture.strain = material.failureStrain;
+        // A sheet bent to this curvature has its strength at its surface.
+        aperture.curvature = 2 * material.yieldStress / (material.young * part.thickness);
+        return aperture;
+    }
+
+    /// What breaks a pane that the structure did not break element by element: the obstacle reaching the glass, or its frame
+    /// strained or warped beyond what a sheet of glass follows. True when the pane breaks at this frame.
+    [[nodiscard]] bool apertureBreaks(std::size_t p, const Frame& frame) const {
+        const Aperture& aperture = apertures[p];
+        const bool theirs = rival && !aperture.nodes.empty() && aperture.nodes.front() >= scene.opponent->firstNode;
+        const Obstacle& obstacle = theirs ? scene.opponent->obstacle : scene.obstacle;
+        const auto positions = (theirs ? *rival->solver : *solver).positions();
+        const std::uint32_t first = theirs ? scene.opponent->firstNode : 0;
+        for (const std::uint32_t node : aperture.nodes)
+            if (node - first < positions.size() && obstacle.envelopeDistance(positions[node - first]) < 0.004)
+                return true;
+        if (aperture.frame.empty())
+            return false;
+        // The affine motion that best carries the frame from its layout to where it is now.
+        Vec3 centre;
+        for (const std::uint32_t node : aperture.frame)
+            centre += Vec3(frame.positions[node]) / static_cast<double>(aperture.frame.size());
+        Vec3 a, b;
+        for (std::size_t i = 0; i < aperture.frame.size(); ++i) {
+            const Vec3 d = Vec3(frame.positions[aperture.frame[i]]) - centre;
+            a += d * aperture.layout[i][0];
+            b += d * aperture.layout[i][1];
+        }
+        const Vec3 f1 = a * aperture.metric[0] + b * aperture.metric[1], f2 = a * aperture.metric[1] + b * aperture.metric[2];
+        const double e11 = 0.5 * (dot(f1, f1) - 1), e22 = 0.5 * (dot(f2, f2) - 1), e12 = 0.5 * dot(f1, f2);
+        const double mean = 0.5 * (e11 + e22), radius = std::sqrt(0.25 * (e11 - e22) * (e11 - e22) + e12 * e12);
+        if (std::max(std::abs(mean + radius), std::abs(mean - radius)) > aperture.strain)
+            return true;
+        // What is left is the warp of the frame out of its plane: the sag of a sheet bent to its limit over this reach.
+        const Vec3 normal = normalized(cross(f1, f2), Vec3{0, 0, 1});
+        double warp = 0;
+        for (std::size_t i = 0; i < aperture.frame.size(); ++i) {
+            const Vec3 rest = centre + f1 * aperture.layout[i][0] + f2 * aperture.layout[i][1] + normal * aperture.layout[i][2];
+            warp = std::max(warp, std::abs(dot(Vec3(frame.positions[aperture.frame[i]]) - rest, normal)));
+        }
+        return warp > 0.5 * aperture.curvature * aperture.reach * aperture.reach;
+    }
+
+    /// Velocity of a node of the mesh of the scene, in the world.
+    [[nodiscard]] Vec3 nodeVelocity(std::uint32_t node) const {
+        const Vec3 frameVelocity{planeVelocity, 0, 0};
+        if (rival && node >= scene.opponent->firstNode)
+            return scene.opponent->turned(rival->solver->velocities()[node - scene.opponent->firstNode]) + frameVelocity;
+        return solver->velocities()[node] + frameVelocity;
+    }
+
+    /// A pane of tempered glass leaves its frame as shards, which keep the velocity the glass had and a little of the energy
+    /// that toughening had stored in it.
+    void shatter(std::size_t p, double time, const Frame& frame) {
+        const Mesh& mesh = scene.vehicle.mesh;
+        const Pane& pane = glazing.panes[p];
+        constexpr double shardArea = 0.0007;  // m2: pieces drawn larger than the dice of a real pane, to be seen
+        for (const std::uint32_t t : pane.triangles) {
+            glazing.cracked[t] = std::min(glazing.cracked[t], static_cast<float>(time));
+            glazing.gone[t] = std::min(glazing.gone[t], static_cast<float>(time));
+            const auto& n = mesh.triangles[t].nodes;
+            const Vec3 a(frame.positions[n[0]]), b(frame.positions[n[1]]), c(frame.positions[n[2]]);
+            const Vec3 normal = cross(b - a, c - a);
+            const double area = 0.5 * length(normal);
+            const Vec3 va = nodeVelocity(n[0]), vb = nodeVelocity(n[1]), vc = nodeVelocity(n[2]);
+            const auto pieces = static_cast<std::uint32_t>(std::clamp(area / shardArea, 1.0, 60.0));
+            for (std::uint32_t k = 0; k < pieces; ++k) {
+                const std::uint32_t seed = t * 2654435761u + k * 40503u + 17u;
+                double u = scatter(seed), w = scatter(seed + 1);
+                if (u + w > 1) {
+                    u = 1 - u;
+                    w = 1 - w;
+                }
+                const Vec3 direction = normalized(Vec3{scatter(seed + 2) - 0.5, scatter(seed + 3) - 0.5, scatter(seed + 4) - 0.5}, Vec3{0, 0, 1});
+                Shard shard;
+                shard.position = Vec3f(a + (b - a) * u + (c - a) * w);
+                shard.velocity = Vec3f(va + (vb - va) * u + (vc - va) * w + direction * (0.4 + 1.6 * scatter(seed + 5)));
+                shard.time = static_cast<float>(time);
+                shard.size = static_cast<float>(0.018 + 0.020 * scatter(seed + 6));
+                shard.seed = seed;
+                glazing.shards.push_back(shard);
+            }
+        }
+        // The structure no longer has the pane.
+        const bool theirs = rival && !pane.triangles.empty() && pane.triangles.front() >= scene.opponent->firstTriangle;
+        std::vector<std::uint32_t> local = pane.triangles;
+        if (theirs)
+            for (std::uint32_t& triangle : local)
+                triangle -= scene.opponent->firstTriangle;
+        (theirs ? *rival->solver : *solver).release(local);
+    }
+
+    /// Follows the glazing up to `frame`: what the structure broke of it since the last frame, and how the cracks run.
+    void updateGlazing(const Frame& frame) {
+        const Mesh& mesh = scene.vehicle.mesh;
+        const auto here = solver->triangleFailure();
+        std::ranges::copy(here, failure.begin());
+        if (rival)
+            std::ranges::copy(rival->solver->triangleFailure(), failure.begin() + static_cast<std::ptrdiff_t>(here.size()));
+        const auto time = static_cast<float>(frame.time);
+        for (std::size_t p = 0; p < glazing.panes.size(); ++p) {
+            const Pane& pane = glazing.panes[p];
+            float first = physics::never;
+            for (const std::uint32_t t : pane.triangles)
+                first = std::min(first, failure[t]);
+            if (first == physics::never && glazing.broken[p] == physics::never && !apertureBreaks(p, frame))
+                continue;
+            const bool fresh = glazing.broken[p] == physics::never;
+            if (fresh)
+                glazing.broken[p] = std::min(first, time);
+            if (!pane.laminated) {
+                if (fresh)
+                    shatter(p, glazing.broken[p], frame);
+                continue;
+            }
+            if (fresh && first == physics::never) {
+                // The frame broke the glass: the cracks start from where the glass is strained the most.
+                std::uint32_t worst = pane.triangles.front();
+                float most = -1;
+                for (const std::uint32_t t : pane.triangles) {
+                    const auto& n = mesh.triangles[t].nodes;
+                    float strain = 0;
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const float rest = static_cast<float>(length(mesh.nodes[n[(k + 1) % 3]] - mesh.nodes[n[k]]));
+                        strain = std::max(strain, std::abs(length(frame.positions[n[(k + 1) % 3]] - frame.positions[n[k]]) / rest - 1));
+                    }
+                    if (strain > most) {
+                        most = strain;
+                        worst = t;
+                    }
+                }
+                glazing.cracked[worst] = time;
+            }
+            // Laminated glass: what the structure broke is cracked, and stays on its interlayer. From there the cracks run
+            // into the neighbouring glass that is strained, a ring of elements at each frame.
+            const float limit = 0.15f * static_cast<float>(mesh.materials[mesh.parts[mesh.triangles[pane.triangles.front()].part].material].failureStrain);
+            const auto strained = [&](std::uint32_t t) {
+                const auto& n = mesh.triangles[t].nodes;
+                float most = 0;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const float rest = static_cast<float>(length(mesh.nodes[n[(k + 1) % 3]] - mesh.nodes[n[k]]));
+                    most = std::max(most, std::abs(length(frame.positions[n[(k + 1) % 3]] - frame.positions[n[k]]) / rest - 1));
+                }
+                return most > limit;
+            };
+            std::vector<std::uint32_t> reached;
+            for (std::uint32_t i = 0; i < pane.triangles.size(); ++i) {
+                const std::uint32_t t = pane.triangles[i];
+                if (glazing.cracked[t] != physics::never)
+                    continue;
+                if (failure[t] != physics::never) {
+                    glazing.cracked[t] = failure[t];
+                    continue;
+                }
+                for (const std::uint32_t other : paneNeighbours[p][i])
+                    if (glazing.cracked[pane.triangles[other]] < time && strained(t)) {
+                        reached.push_back(t);
+                        break;
+                    }
+            }
+            for (const std::uint32_t t : reached)
+                glazing.cracked[t] = time;
+        }
+        // A ruptured element leaves the structure; cracked laminated glass does not.
+        for (std::size_t t = 0; t < failure.size(); ++t)
+            if (paneOf[t] < 0)
+                glazing.gone[t] = failure[t];
+    }
     double nextFrame = 0;
     double nextSample = 0;
     double previousVelocity = 0, previousRivalVelocity = 0;
@@ -207,10 +497,8 @@ struct Simulation::State {
             const Quat rotation = half * o.rotation * half.conjugate();
             const Vec3 start = opponent.toWorld(rival->cabinOrigin);
             frame.opponentCabin = {opponent.toWorld(o.centre) + travel - rotation.rotate(start), rotation};
-            const auto here = solver->triangleFailure(), there = rival->solver->triangleFailure();
-            std::ranges::copy(here, failure.begin());
-            std::ranges::copy(there, failure.begin() + static_cast<std::ptrdiff_t>(here.size()));
         }
+        updateGlazing(frame);
         frames.push_back(std::move(frame));
     }
 };
@@ -253,12 +541,12 @@ Simulation::Simulation(const Scenario& scenario) : state(std::make_unique<State>
         s.body.start(opponent.first, options, {scenario.speed - s.planeVelocity, 0, 0});
         s.rival.emplace().start(opponent.vehicle.mesh, theirs, {opponent.speed + s.planeVelocity, 0, 0});
         s.planeMass = 0.02 * (s.body.totalMass + s.rival->totalMass);
-        s.failure.assign(s.scene.vehicle.mesh.triangles.size(), std::numeric_limits<float>::infinity());
         s.previousRivalVelocity = -opponent.speed;
         s.rivalStartX = s.rival->cabinOrigin.x;
     } else {
         s.body.start(s.scene.vehicle.mesh, options, s.scene.velocity);
     }
+    s.prepareGlazing();
     s.startX = s.body.cabinOrigin.x;
     s.previousVelocity = s.scene.velocity.x;
     s.sample();
@@ -305,9 +593,8 @@ const Scenario& Simulation::scenario() const { return state->scenario; }
 const Scene& Simulation::scene() const { return state->scene; }
 const std::vector<Frame>& Simulation::frames() const { return state->frames; }
 const Channels& Simulation::channels() const { return state->channels; }
-std::span<const float> Simulation::triangleFailure() const {
-    return state->rival ? std::span<const float>(state->failure) : state->solver->triangleFailure();
-}
+std::span<const float> Simulation::triangleFailure() const { return state->glazing.gone; }
+const Glazing& Simulation::glazing() const { return state->glazing; }
 bool Simulation::diverged() const { return state->diverged; }
 
 std::vector<double> Simulation::filteredAcceleration() const {

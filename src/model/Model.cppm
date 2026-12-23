@@ -30,7 +30,8 @@ Material mildSteel();        ///< deep-drawing steel of outer panels
 Material highStrengthSteel(); ///< dual-phase steel of rails and reinforcements
 Material boronSteel();       ///< press-hardened steel of pillars and bumper beams
 Material aluminium();        ///< cast aluminium of the powertrain
-Material glass();            ///< laminated safety glass
+Material laminatedGlass();   ///< two sheets on a plastic interlayer: it cracks and holds together
+Material temperedGlass();    ///< toughened glass: stronger, and it falls to pieces when it breaks
 Material polymer();          ///< polypropylene of bumper fascias
 Material rubber();           ///< a tyre, as an equivalent membrane
 }  // namespace materials
@@ -134,10 +135,22 @@ struct Seat {
     double side = 1;         ///< +1 on the left of the vehicle, -1 on the right
 };
 
+enum class PaneKind : std::uint8_t { windscreen, rearWindow, frontLeft, frontRight, rearLeft, rearRight };
+inline constexpr int paneKindCount = 6;
+
+/// A pane of the glazing. The windscreen is laminated: once cracked it stays in its frame. The other panes are tempered:
+/// the first crack runs through the whole pane, which falls to pieces.
+struct Pane {
+    PaneKind kind = PaneKind::windscreen;
+    bool laminated = false;
+    std::vector<std::uint32_t> triangles;  ///< of the mesh of the vehicle
+};
+
 struct Vehicle {
     VehicleSpec spec;
     Mesh mesh;
     std::vector<Seat> seats;             ///< driver first (left-hand drive), then front passenger
+    std::vector<Pane> panes;
     std::array<Vec3, 4> wheelCentres{};  ///< front left, front right, rear left, rear right
     double cowlX = 0;                    ///< base of the windscreen
 };
@@ -263,5 +276,6 @@ std::string_view name(VehicleKind kind);
 std::string_view name(ScenarioKind kind);
 std::string_view name(SolverKind kind);
 std::string_view name(ObstacleKind kind);
+std::string_view name(PaneKind kind);
 
 }  // namespace impactsim

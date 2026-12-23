@@ -54,6 +54,9 @@ struct BarEnergies {
 BarEnergies applyBars(std::span<Bar> bars, std::span<const Vec3> x, std::span<const Vec3> v, std::span<Vec3> f, double dt, double now,
                       std::span<float> triangleFailure);
 
+/// Breaks the bars of the triangles that have all failed: those of a pane that was released.
+void releaseBars(std::span<Bar> bars, std::span<const float> triangleFailure);
+
 /// Penalty contact of the nodes with the obstacle, the ground and each other.
 class Contact {
 public:
