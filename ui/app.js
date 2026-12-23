@@ -273,6 +273,9 @@ function occupants(r) {
     const card = host.children[index], j = o.injuries;
     if (!card) continue;
     card.querySelector(".risk b").textContent = `${format(j.combinedRisk * 100)} %`;
+    const restraint = t("restraint." + (o.belted ? (o.airbag ? "both" : "belt") : o.airbag ? "airbag" : "none"));
+    card.querySelector("header small").textContent = j.ejection > 0.005
+      ? `${restraint} · ${t(j.ejection > 0.995 ? "ejection.complete" : "ejection.partial")} (${format(j.ejection * 100)} %)` : restraint;
     const rows = [["hic", j.hic15, limits.hic15, 0, ""], ["chest", j.chestClip, limits.chestClip, 1, "g"], ["deflection", j.chestDeflection, limits.chestDeflection, 0, "mm"],
       ["femur", Math.max(j.femurLeft, j.femurRight), limits.femur, 1, "kN"], ["neck", j.neckInjury, limits.neckInjury, 2, ""]];
     card.querySelector(".criteria").replaceChildren(...rows.map(([name, value, limit, digits, unit]) => {

@@ -97,8 +97,15 @@ struct Run {
             while (more && !cancelled) {
                 more = simulation->advance(0.03);
                 const std::vector<Frame>& frames = simulation->frames();
-                for (Occupant& occupant : occupants)
-                    occupant.follow(frames);
+                std::vector<std::size_t> known(occupants.size());
+                for (std::size_t i = 0; i < occupants.size(); ++i)
+                    known[i] = occupants[i].strikes().size();
+                for (std::size_t i = 0; i < occupants.size(); ++i) {
+                    occupants[i].follow(frames, simulation->glazing().broken);
+                    // What a dummy broke of the glazing shows on the vehicle.
+                    for (const GlassStrike& strike : occupants[i].strikes() | std::views::drop(known[i]))
+                        simulation->strike(strike.pane, strike.time, strike.where, strike.through);
+                }
                 std::vector<std::shared_ptr<const Frame>> fresh;
                 for (; copied < frames.size(); ++copied)
                     fresh.push_back(std::make_shared<const Frame>(frames[copied]));
@@ -459,11 +466,11 @@ std::string Backend::results() const {
                             number(o.fireTime), number(h.period * static_cast<double>(seriesStep(h.size(), points))));
         json += std::format(",\"injuries\":{{\"hic15\":{},\"hicStart\":{},\"hicEnd\":{},\"headPeak\":{},\"chestClip\":{},\"chestDeflection\":{},\"femurLeft\":{},"
                             "\"femurRight\":{},\"neckInjury\":{},\"neckTension\":{},\"shoulderBeltPeak\":{},\"headRisk\":{},\"chestRisk\":{},\"neckRisk\":{},"
-                            "\"femurRisk\":{},\"combinedRisk\":{},\"airbagPeak\":{}}}",
+                            "\"femurRisk\":{},\"combinedRisk\":{},\"airbagPeak\":{},\"ejection\":{},\"ejectionEnd\":{}}}",
                             number(j.hic15), number(j.hicStart), number(j.hicEnd), number(j.headPeak), number(j.chestClip), number(j.chestDeflection * 1000),
                             number(j.femurLeft / 1000), number(j.femurRight / 1000), number(j.neckInjury), number(j.neckTension / 1000),
                             number(j.shoulderBeltPeak / 1000), number(j.headRisk), number(j.chestRisk), number(j.neckRisk), number(j.femurRisk),
-                            number(j.combinedRisk), number(j.airbagPeak / 1000));
+                            number(j.combinedRisk), number(j.airbagPeak / 1000), number(j.ejection), number(j.ejectionEnd));
         json += ",\"head\":" + series(filtered(h.headAcceleration, ChannelClass::cfc1000), points);
         json += ",\"chest\":" + series(filtered(h.chestAcceleration, ChannelClass::cfc180), points);
         json += ",\"belt\":" + series(filtered(h.shoulderBeltForce, ChannelClass::cfc60), points, 1e-3);
@@ -471,6 +478,7 @@ std::string Backend::results() const {
         json += ",\"femurRight\":" + series(filtered(h.femurRight, ChannelClass::cfc600), points, 1e-3);
         json += ",\"deflection\":" + series(h.chestDeflection, points, 1000);
         json += ",\"airbag\":" + series(h.airbagPressure, points, 1e-3);
+        json += ",\"ejection\":" + series(h.ejection, points, 100);
         json += '}';
     }
     return json + "]}";

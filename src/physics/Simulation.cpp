@@ -251,7 +251,7 @@ struct Simulation::State {
 
     /// A pane of tempered glass leaves its frame as shards, which keep the velocity the glass had and a little of the energy
     /// that toughening had stored in it.
-    void shatter(std::size_t p, double time, const Frame& frame) {
+    void shatter(std::size_t p, double time, const Frame& frame, const Frame* before = nullptr) {
         const Mesh& mesh = scene.vehicle.mesh;
         const Pane& pane = glazing.panes[p];
         constexpr double shardArea = 0.0007;  // m2: pieces drawn larger than the dice of a real pane, to be seen
@@ -262,7 +262,11 @@ struct Simulation::State {
             const Vec3 a(frame.positions[n[0]]), b(frame.positions[n[1]]), c(frame.positions[n[2]]);
             const Vec3 normal = cross(b - a, c - a);
             const double area = 0.5 * length(normal);
-            const Vec3 va = nodeVelocity(n[0]), vb = nodeVelocity(n[1]), vc = nodeVelocity(n[2]);
+            // The velocity of the glass: that of the structure now, or between two frames for a pane that broke in the past.
+            const auto velocity = [&](std::uint32_t node) {
+                return before ? Vec3(frame.positions[node] - before->positions[node]) / std::max(1e-6, frame.time - before->time) : nodeVelocity(node);
+            };
+            const Vec3 va = velocity(n[0]), vb = velocity(n[1]), vc = velocity(n[2]);
             const auto pieces = static_cast<std::uint32_t>(std::clamp(area / shardArea, 1.0, 60.0));
             for (std::uint32_t k = 0; k < pieces; ++k) {
                 const std::uint32_t seed = t * 2654435761u + k * 40503u + 17u;
@@ -278,16 +282,52 @@ struct Simulation::State {
                 shard.time = static_cast<float>(time);
                 shard.size = static_cast<float>(0.018 + 0.020 * scatter(seed + 6));
                 shard.seed = seed;
+                shard.pane = static_cast<std::uint32_t>(p);
                 glazing.shards.push_back(shard);
             }
         }
-        // The structure no longer has the pane.
+        // The structure no longer has the pane, unless it is already computed.
+        if (before)
+            return;
         const bool theirs = rival && !pane.triangles.empty() && pane.triangles.front() >= scene.opponent->firstTriangle;
         std::vector<std::uint32_t> local = pane.triangles;
         if (theirs)
             for (std::uint32_t& triangle : local)
                 triangle -= scene.opponent->firstTriangle;
         (theirs ? *rival->solver : *solver).release(local);
+    }
+
+    void strike(std::size_t p, double time, const Vec3& where, bool through) {
+        if (p >= glazing.panes.size() || frames.empty())
+            return;
+        const Mesh& mesh = scene.vehicle.mesh;
+        const Pane& pane = glazing.panes[p];
+        const auto index = std::min(frames.size() - 1, static_cast<std::size_t>(std::max(0.0, std::ceil(time / frameInterval - 1e-9))));
+        const Frame& frame = frames[index];
+        const auto at = static_cast<float>(time);
+        if (!pane.laminated) {
+            if (glazing.broken[p] <= at)
+                return;
+            // The shards of a pane that the structure broke later are not those of this break.
+            std::erase_if(glazing.shards, [&](const Shard& shard) { return shard.pane == p; });
+            for (const std::uint32_t t : pane.triangles)
+                glazing.cracked[t] = glazing.gone[t] = physics::never;
+            glazing.broken[p] = at;
+            shatter(p, time, frame, index > 0 ? &frames[index - 1] : &frame);
+            return;
+        }
+        // Laminated glass stars around the point: the cracks leave it at a few hundred metres per second. Torn, it opens.
+        glazing.broken[p] = std::min(glazing.broken[p], at);
+        constexpr double star = 0.32, hole = 0.20, speed = 300.0;
+        for (const std::uint32_t t : pane.triangles) {
+            const auto& n = mesh.triangles[t].nodes;
+            const Vec3 centroid = (Vec3(frame.positions[n[0]]) + Vec3(frame.positions[n[1]]) + Vec3(frame.positions[n[2]])) / 3.0;
+            const double distance = length(centroid - where);
+            if (distance < star)
+                glazing.cracked[t] = std::min(glazing.cracked[t], static_cast<float>(time + distance / speed));
+            if (through && distance < hole)
+                glazing.gone[t] = std::min(glazing.gone[t], at);
+        }
     }
 
     /// Follows the glazing up to `frame`: what the structure broke of it since the last frame, and how the cracks run.
@@ -595,6 +635,7 @@ const std::vector<Frame>& Simulation::frames() const { return state->frames; }
 const Channels& Simulation::channels() const { return state->channels; }
 std::span<const float> Simulation::triangleFailure() const { return state->glazing.gone; }
 const Glazing& Simulation::glazing() const { return state->glazing; }
+void Simulation::strike(std::size_t pane, double time, const Vec3& where, bool through) { state->strike(pane, time, where, through); }
 bool Simulation::diverged() const { return state->diverged; }
 
 std::vector<double> Simulation::filteredAcceleration() const {

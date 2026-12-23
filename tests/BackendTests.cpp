@@ -64,13 +64,13 @@ int main() {
         }
         backend.run({0, 1, 0, 50, 1, 0.1, 0.15, 1, 1, 1, 0, 1, 1});
         std::optional<app::Picture> picture;
-        // Until the first frame is computed, the answer is an empty picture.
-        for (int attempt = 0; attempt < 200 && (!picture || picture->bytes.empty()); ++attempt) {
+        // Until the first frame is computed, the answer is an empty picture; until the instant asked is, that of the last frame.
+        for (int attempt = 0; attempt < 400 && (!picture || picture->bytes.empty() || picture->time < 0.0354 - 1e-6); ++attempt) {
             const std::uint64_t ticket = backend.request({2, 2.0, 0.3, 10, 0, 0, 0, 320, 200, 0.0354, 1, 1, 1, 1, 1, 0, 12, 0, 80, 0, 0.56});
             picture.reset();
             for (int i = 0; i < 2000 && !(picture = backend.collect(ticket)); ++i)
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            if (picture && picture->bytes.empty())
+            if (picture && (picture->bytes.empty() || picture->time < 0.0354 - 1e-6))
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (has(backend.status(), "\"renderer\":\"\"")) {

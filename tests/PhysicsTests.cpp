@@ -261,6 +261,17 @@ int main() {
         }
         suite.check(std::ranges::all_of(gentle.glazing().broken, [&](float time) { return time == never; }), "a bump at 8 km/h breaks nothing");
         suite.check(gentle.glazing().shards.empty(), "and sheds nothing");
+        // Something else can break it: a head against a side window.
+        const Glazing& glass = gentle.glazing();
+        std::size_t window = 0;
+        while (window < glass.panes.size() && glass.panes[window].laminated)
+            ++window;
+        gentle.strike(window, 0.03, Vec3(gentle.frames()[30].positions[gentle.scene().vehicle.mesh.triangles[glass.panes[window].triangles.front()].nodes[0]]), false);
+        suite.check(glass.broken[window] == 0.03f && !glass.shards.empty(), std::format("a blow shatters a tempered pane ({} shards)", glass.shards.size()));
+        suite.check(std::ranges::all_of(glass.panes[window].triangles, [&](std::uint32_t t) { return gentle.triangleFailure()[t] == 0.03f; }), "which leaves whole");
+        const std::size_t before = glass.shards.size();
+        gentle.strike(window, 0.04, {}, false);
+        suite.check(glass.shards.size() == before && glass.broken[window] == 0.03f, "once");
     });
 
     return suite.result();

@@ -203,6 +203,15 @@ strength of the glass). The last two are read on the positions of the nodes, so 
 - **Tempered glass** goes at once: the whole pane leaves the structure, which loses its stiffness, and becomes shards
   that keep the velocity the glass had, scatter a little and fall to the ground.
 
+A dummy breaks glass too, and leaves the vehicle by an opening only. Beside it, the door holds it below the sill and
+the glass above: tempered glass gives way under a load of 2 kN, and once it is gone, whoever broke it, nothing holds the
+head but an inflated curtain, which the frame of the window keeps taut. In front, the laminated windscreen gives under
+the head, stars around the point of impact, and tears when it has given 14 cm: what follows goes through the hole. A
+body that is out meets the ground and the obstacle. The results give the share of the mass of the dummy that is outside
+the vehicle, as a partial or a complete ejection. With this model an unbelted driver stars the windscreen at 50 km/h
+and tears it at about 100 km/h, and against a pole a belted driver without a curtain puts the head through the window
+and onto the pole.
+
 `impactsim run` reports the panes that broke and when; the interface lists them under the figures of the structure.
 How much glass breaks depends on the solver, since each gives the greenhouse its own stiffness: the finite elements
 keep the passenger cell stiff and break little glass in a frontal impact, where the mass-spring and position-based
@@ -256,6 +265,9 @@ the files of the `ui` directory ahead of the embedded ones.
 - Intrusion in a side impact against a pole is probably overestimated.
 - Glass breaks on criteria of strain, not of stress at a flaw: when a pane breaks is indicative. The shards are drawn
   larger than those of a real pane, do not collide with anything but the ground, and fall through the vehicle.
+- A pane that a dummy breaks is broken for the picture and for that dummy only: the structure, computed first, keeps
+  its stiffness, and the other dummy still finds it whole. Each dummy knows the window beside it and the windscreen;
+  it cannot leave by another opening, and the opposing vehicle is not an obstacle for a body that is out.
 - Two vehicles meet on a flat rigid plane: no override or underride, no interlocking of their structures, head-on
   impacts only, and no dummies in the opposing vehicle. In the interface, a camera that follows the vehicle follows the
   first one.

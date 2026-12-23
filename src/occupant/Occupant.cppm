@@ -51,6 +51,7 @@ struct InjuryChannels {
     std::vector<double> shoulderBeltForce;  ///< N
     std::vector<double> chestDeflection;    ///< m, estimated
     std::vector<double> airbagPressure;     ///< Pa above the atmosphere, in the frontal airbag
+    std::vector<double> ejection;           ///< share of the mass of the dummy that is outside the vehicle, 0 to 1
     [[nodiscard]] std::size_t size() const { return headAcceleration.size(); }
 };
 
@@ -67,6 +68,8 @@ struct Injuries {
     double neckTension = 0;       ///< N
     double shoulderBeltPeak = 0;  ///< N
     double airbagPeak = 0;        ///< Pa above the atmosphere
+    double ejection = 0;          ///< largest share of the mass of the dummy outside the vehicle: 1 is a complete ejection
+    double ejectionEnd = 0;       ///< that share at the end
     double headRisk = 0;          ///< probability of an AIS 3+ injury
     double chestRisk = 0;
     double neckRisk = 0;
@@ -78,6 +81,14 @@ struct InjuryLimits {
     static constexpr double hic15 = 700, chestClip = 60, chestDeflection = 0.063, femur = 10000, neckInjury = 1.0;
 };
 
+/// A dummy hit a pane hard enough to break it.
+struct GlassStrike {
+    std::size_t pane = 0;  ///< among the panes of the vehicle
+    double time = 0;       ///< s
+    Vec3 where;            ///< in the world, at that instant
+    bool through = false;  ///< laminated glass torn: the dummy goes through
+};
+
 class Occupant {
 public:
     /// The dummy of seat `seat` (0 the driver, 1 the front passenger) of the vehicle of `scene`.
@@ -86,8 +97,11 @@ public:
     Occupant(Occupant&&) noexcept;
     Occupant& operator=(Occupant&&) noexcept;
 
-    /// Follows the structure up to the last of `frames`: one occupant frame for each of them.
-    void follow(std::span<const Frame> frames);
+    /// Follows the structure up to the last of `frames`: one occupant frame for each of them. `paneBroken` tells when the
+    /// structure broke each pane of the vehicle, or infinity: a tempered pane that is broken no longer holds the dummy.
+    void follow(std::span<const Frame> frames, std::span<const float> paneBroken = {});
+    /// The panes the dummy broke so far, in the order it broke them.
+    [[nodiscard]] const std::vector<GlassStrike>& strikes() const;
 
     [[nodiscard]] const std::vector<OccupantFrame>& frames() const;
     [[nodiscard]] const InjuryChannels& channels() const;
