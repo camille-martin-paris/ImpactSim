@@ -70,7 +70,7 @@ void main() {
     if (dot(normal, view) < 0.0)
         normal = -normal;
     vec3 sun = normalize(scene.light.xyz);
-    bool vehicle = surface <= plastic || surface == lamp;
+    bool vehicle = surface <= plastic || surface == lamp || surface == stainless;
     float opacity = draw.tint.a;
     vec3 colour;
 
