@@ -2,6 +2,9 @@
 export const texts = {
   fr: {
     "setup.title": "Essai", "setup.scenario": "Configuration", "setup.vehicle": "Véhicule", "setup.solver": "Méthode de calcul", "setup.conditions": "Conditions",
+    "setup.azimuth": "Azimut", "setup.elevation": "Élévation",
+    "tip.azimuth": "Angle du véhicule autour de la verticale par rapport à sa trajectoire, nez vers la gauche si positif",
+    "tip.elevation": "Nez relevé autour des roues arrière (positif) ou plongeant autour des roues avant (négatif) : un véhicule peut ainsi passer au-dessus de l'autre",
     "setup.speed": "Vitesse d'impact", "setup.overlap": "Recouvrement", "setup.duration": "Durée simulée", "setup.mesh": "Taille de maille",
     "setup.occupants": "Mannequins", "setup.belt": "Ceinture", "setup.airbag": "Airbag", "setup.run": "Lancer la simulation",
     "seat.driver": "Conducteur", "seat.passenger": "Passager", "seat.rearLeft": "Arrière gauche", "seat.rearRight": "Arrière droit",
@@ -33,7 +36,7 @@ export const texts = {
     "chart.airbag": "Pression de l'airbag frontal", "chart.airbag.note": "kPa, relative", "series.airbag": "Airbag", "series.belt": "Ceinture", "series.femurLeft": "Fémur g.", "series.femurRight": "Fémur d.",
     "criterion.hic": "HIC15", "criterion.chest": "Thorax, 3 ms", "criterion.deflection": "Enfoncement thoracique (estimé)", "criterion.femur": "Fémur, compression",
     "criterion.neck": "Cou, Nij", "limit": "limite", "level.good": "Sous la limite", "level.warning": "Proche de la limite", "level.critical": "Limite dépassée",
-    "risk": "Risque AIS 3+", "restraint.both": "Ceinture et airbag", "restraint.belt": "Ceinture seule", "restraint.airbag": "Airbag seul", "restraint.none": "Sans retenue",
+    "risk": "Risque AIS 3+", "restraint.beltBoth": "Ceinture et airbag", "restraint.belt": "Ceinture seule", "restraint.harnessBoth": "Harnais et airbag", "restraint.harness": "Harnais seul", "restraint.airbag": "Airbag seul", "restraint.none": "Sans retenue",
     "occupants.none": "Aucun mannequin dans cet essai.",
     "occupants.note": "Limites FMVSS 208 du mannequin de chaque place. Modèle pédagogique : ces valeurs n'ont pas été validées contre des essais et ne doivent servir à aucune décision de sécurité.",
     "energy.note": "Déformation : énergie élastique et plastique de la structure. Contact : frottement, amortissement et écrasement de la barrière.",
@@ -47,6 +50,9 @@ export const texts = {
   },
   en: {
     "setup.title": "Test", "setup.scenario": "Configuration", "setup.vehicle": "Vehicle", "setup.solver": "Solver", "setup.conditions": "Conditions",
+    "setup.azimuth": "Azimuth", "setup.elevation": "Elevation",
+    "tip.azimuth": "Angle of the vehicle about the vertical, away from its path, nose to the left when positive",
+    "tip.elevation": "Nose lifted about the rear wheels (positive) or dropped about the front wheels (negative): one vehicle can then ride over the other",
     "setup.speed": "Impact speed", "setup.overlap": "Overlap", "setup.duration": "Simulated time", "setup.mesh": "Mesh size",
     "setup.occupants": "Dummies", "setup.belt": "Belt", "setup.airbag": "Airbag", "setup.run": "Run the simulation",
     "seat.driver": "Driver", "seat.passenger": "Passenger", "seat.rearLeft": "Rear left", "seat.rearRight": "Rear right",
@@ -78,7 +84,7 @@ export const texts = {
     "chart.airbag": "Frontal airbag pressure", "chart.airbag.note": "kPa, gauge", "series.airbag": "Airbag", "series.belt": "Belt", "series.femurLeft": "Left femur", "series.femurRight": "Right femur",
     "criterion.hic": "HIC15", "criterion.chest": "Chest, 3 ms", "criterion.deflection": "Chest deflection (estimated)", "criterion.femur": "Femur, compression",
     "criterion.neck": "Neck, Nij", "limit": "limit", "level.good": "Below the limit", "level.warning": "Close to the limit", "level.critical": "Limit exceeded",
-    "risk": "AIS 3+ risk", "restraint.both": "Belt and airbag", "restraint.belt": "Belt only", "restraint.airbag": "Airbag only", "restraint.none": "Unrestrained",
+    "risk": "AIS 3+ risk", "restraint.beltBoth": "Belt and airbag", "restraint.belt": "Belt only", "restraint.harnessBoth": "Harness and airbag", "restraint.harness": "Harness only", "restraint.airbag": "Airbag only", "restraint.none": "Unrestrained",
     "occupants.none": "No dummy in this test.",
     "occupants.note": "FMVSS 208 limits of the dummy in each seat. Educational model: these values were not validated against tests and must not support any safety decision.",
     "energy.note": "Deformation: elastic and plastic energy of the structure. Contact: friction, damping and the crushing of the barrier.",

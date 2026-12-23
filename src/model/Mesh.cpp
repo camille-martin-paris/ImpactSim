@@ -59,7 +59,10 @@ std::pair<Vec3, Vec3> Mesh::bounds() const {
 }
 
 void Mesh::place(double yaw, const Vec3& translation) {
-    const Quat rotation = Quat::fromAxisAngle({0, 0, 1}, yaw);
+    place(Quat::fromAxisAngle({0, 0, 1}, yaw), translation);
+}
+
+void Mesh::place(const Quat& rotation, const Vec3& translation) {
     for (Vec3& node : nodes)
         node = rotation.rotate(node) + translation;
 }
@@ -119,6 +122,7 @@ std::string_view name(ObstacleKind kind) {
     case ObstacleKind::deformableBarrier: return "deformableBarrier";
     case ObstacleKind::rigidBarrier: return "rigidBarrier";
     case ObstacleKind::pole: return "pole";
+    case ObstacleKind::surface: return "surface";
     }
     return "rigidWall";
 }

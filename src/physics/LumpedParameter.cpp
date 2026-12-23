@@ -127,6 +127,8 @@ public:
             for (const Vec3& node : x)
                 gap = std::min(gap, options.obstacle->envelopeDistance(node));
             gap = std::max(gap, 0.0);
+            if (options.columns || options.obstacle->kind == ObstacleKind::surface)
+                readColumns();
             if (options.obstacle->kind == ObstacleKind::deformableBarrier) {
                 crush.assign(std::size_t{options.obstacle->gridY} * options.obstacle->gridZ, 0.0f);
                 // The face engaged is the overlap of the vehicle with the barrier.
@@ -246,6 +248,109 @@ public:
     }
 
 private:
+    /// When the vehicle is not square to its travel, or meets a surface that is not a wall, each column of the structure
+    /// along X is crushed from the moment the obstacle reaches its front: `lead` is how far the vehicle travels before
+    /// that, and `depth` how far behind the front of its column each node is.
+    void readColumns() {
+        const Obstacle& obstacle = *options.obstacle;
+        constexpr double cell = 0.08, spread = 0.7, far = 1e3;
+        double lowY = 1e30, lowZ = 1e30, highY = -1e30, highZ = -1e30;
+        for (const Vec3& p : reference) {
+            lowY = std::min(lowY, p.y);
+            highY = std::max(highY, p.y);
+            lowZ = std::min(lowZ, p.z);
+            highZ = std::max(highZ, p.z);
+        }
+        const auto countY = static_cast<std::size_t>((highY - lowY) / cell) + 1, countZ = static_cast<std::size_t>((highZ - lowZ) / cell) + 1;
+        const auto cellOf = [&](const Vec3& p) {
+            return std::min(countZ - 1, static_cast<std::size_t>((p.z - lowZ) / cell)) * countY + std::min(countY - 1, static_cast<std::size_t>((p.y - lowY) / cell));
+        };
+        std::vector<double> front(countY * countZ, -far), lead(countY * countZ, far);
+        for (const Vec3& p : reference)
+            front[cellOf(p)] = std::max(front[cellOf(p)], p.x);
+        // A column that only holds the tail of the vehicle, at the edge of its outline, stands behind the front of those
+        // beside it.
+        {
+            const std::vector<double> own = front;
+            for (std::size_t c = 0; c < own.size(); ++c) {
+                if (own[c] == -far)
+                    continue;
+                const std::size_t iy = c % countY, iz = c / countY;
+                double beside = own[c];
+                for (std::size_t jz = iz > 1 ? iz - 2 : 0; jz < std::min(countZ, iz + 3); ++jz)
+                    for (std::size_t jy = iy > 1 ? iy - 2 : 0; jy < std::min(countY, iy + 3); ++jy)
+                        beside = std::max(beside, own[jz * countY + jy]);
+                if (own[c] < beside - 1.0)
+                    front[c] = beside;
+            }
+        }
+        for (std::size_t c = 0; c < front.size(); ++c) {
+            if (front[c] == -far)
+                continue;
+            // March along X from the front of the column to the obstacle.
+            const Vec3 from{front[c], lowY + (static_cast<double>(c % countY) + 0.5) * cell, lowZ + (static_cast<double>(c / countY) + 0.5) * cell};
+            double travelled = 0;
+            for (int pass = 0; pass < 96 && travelled < 4; ++pass) {
+                const double distance = obstacle.envelopeDistance(from + Vec3{travelled, 0, 0});
+                if (distance < 1e-3)
+                    break;
+                travelled += std::max(distance, 0.004);
+            }
+            lead[c] = travelled < 4 ? travelled : far;
+        }
+        // The vehicle is free until the first of its columns reaches the obstacle.
+        const double first = std::ranges::min(lead);
+        if (first < far) {
+            // Two vehicles reach the surface where they meet at the same instant.
+            gap = obstacle.kind == ObstacleKind::surface ? obstacle.standoff : first;
+            for (double& value : lead)
+                value = value < far ? value - first : far;
+        }
+        // Beside what the obstacle reaches, the structure follows, less and less with the distance.
+        const auto relax = [&](std::size_t iy, std::size_t iz) {
+            double& here = lead[iz * countY + iy];
+            if (iy > 0)
+                here = std::min(here, lead[iz * countY + iy - 1] + spread * cell);
+            if (iy + 1 < countY)
+                here = std::min(here, lead[iz * countY + iy + 1] + spread * cell);
+            if (iz > 0)
+                here = std::min(here, lead[(iz - 1) * countY + iy] + spread * cell);
+            if (iz + 1 < countZ)
+                here = std::min(here, lead[(iz + 1) * countY + iy] + spread * cell);
+        };
+        for (int sweep = 0; sweep < 2; ++sweep) {
+            for (std::size_t iz = 0; iz < countZ; ++iz)
+                for (std::size_t iy = 0; iy < countY; ++iy)
+                    relax(iy, iz);
+            for (std::size_t iz = countZ; iz-- > 0;)
+                for (std::size_t iy = countY; iy-- > 0;)
+                    relax(iy, iz);
+        }
+        columnLead.resize(reference.size());
+        columnDepth.resize(reference.size());
+        for (std::size_t i = 0; i < reference.size(); ++i) {
+            columnLead[i] = lead[cellOf(reference[i])];
+            columnDepth[i] = front[cellOf(reference[i])] - reference[i].x;
+        }
+        // A wheel moves as a whole.
+        std::vector<double> wheelLead = columnLead, wheelFront = columnDepth;
+        for (std::size_t i = 0; i < reference.size(); ++i)
+            if (group[i] == 2) {
+                double leads = 0, depths = 0;
+                int count = 0;
+                for (std::size_t j = 0; j < reference.size(); ++j)
+                    if (group[j] == 2 && std::abs(reference[j].y - reference[i].y) < 0.4 && std::abs(reference[j].x - reference[i].x) < 0.9) {
+                        leads += std::min(columnLead[j], 10.0);
+                        depths += columnDepth[j];
+                        ++count;
+                    }
+                wheelLead[i] = leads / count;
+                wheelFront[i] = depths / count;
+            }
+        columnLead = std::move(wheelLead);
+        columnDepth = std::move(wheelFront);
+    }
+
     /// Crush of the structure in the column of a node: the full crush in front of the obstacle, less away from it.
     [[nodiscard]] double localCrush(const Vec3& p, double crushNow) const {
         if (!options.obstacle)
@@ -271,8 +376,9 @@ private:
             if (group[i] == 1 && hasPowertrain) {
                 shift = travel[1];
             } else {
-                const double depth = group[i] == 2 ? wheelDepth[i] : frontX - p.x;
-                const double local = localCrush(p, crushNow);
+                const bool columns = !columnLead.empty();
+                const double depth = columns ? columnDepth[i] : group[i] == 2 ? wheelDepth[i] : frontX - p.x;
+                const double local = columns ? std::max(0.0, crushNow - columnLead[i]) : localCrush(p, crushNow);
                 const double length = local / (1 - compacted);
                 if (depth < length) {
                     shift = travel[2] - local + (1 - compacted) * depth;
@@ -295,6 +401,7 @@ private:
     std::vector<Vec3> reference;
     std::vector<std::uint8_t> group;  ///< 0 structure, 1 powertrain, 2 wheel
     std::vector<double> wheelDepth;
+    std::vector<double> columnLead, columnDepth;  ///< empty when the vehicle meets a wall squarely
     std::vector<double> crushed;
     std::array<double, 3> masses{}, travel{}, speed{};
     CrushSpring structure, radiator, mounts;

@@ -23,11 +23,13 @@ const view = $("view"), context = view.getContext("2d");
 const state = {
   catalogue: null, status: null, results: null,
   test: { scenario: 0, vehicle: 1, solver: 2, speed: 50, overlap: 100, duration: 140, mesh: 100, driver: [true, true, true], passenger: [true, true, true],
-    rearLeft: [false, true], rearRight: [false, true], dummies: { passenger: 0, rearLeft: 1, rearRight: 2 }, opponent: 1, opponentSpeed: 50 },
+    rearLeft: [false, true], rearRight: [false, true], dummies: { passenger: 0, rearLeft: 1, rearRight: 2 }, opponent: 1, opponentSpeed: 50,
+    azimuth: 0, elevation: 0, opponentAzimuth: 0, opponentElevation: 0 },
   look: { mode: 7, yaw: 1.95, pitch: 0.22, distance: 11, pan: [0, 0, 0], edges: true, obstacle: true, occupants: true, floor: true, shadows: true, scale: 0, follow: false },
   time: 0, playing: true, rate: 0.02, loop: true, dirty: true, moving: 0, sharpness: 1, generation: 0, fringe: 0, drawn: false,
 };
 const seats = ["driver", "passenger", "rearLeft", "rearRight"];
+const angles = ["azimuth", "elevation", "opponentAzimuth", "opponentElevation"];
 const rates = [1, 0.5, 0.25, 0.1, 0.05, 0.02, 0.01, 0.005];
 const cameras = { iso: [1.95, 0.22], side: [Math.PI / 2, 0.06], top: [Math.PI / 2, 1.5], front: [0.02, 0.1] };
 const fringeModes = { 3: ["plasticStrain", 100], 4: ["stress", 1e-6], 5: ["deformation", 1000] };
@@ -131,7 +133,7 @@ function toggle(name, label) {
 function sliders() {
   const test = state.test;
   $("opponent-section").hidden = state.catalogue.scenarios[test.scenario].name !== "vehicleToVehicle";
-  for (const [id, unit] of [["speed", "km/h"], ["overlap", "%"], ["duration", "ms"], ["mesh", "mm"], ["opponentSpeed", "km/h"]]) {
+  for (const [id, unit] of [["speed", "km/h"], ["overlap", "%"], ["duration", "ms"], ["mesh", "mm"], ["opponentSpeed", "km/h"], ...angles.map(id => [id, "°"])]) {
     $(id).value = test[id];
     $(id + "-out").textContent = `${format(test[id])} ${unit}`;
   }
@@ -239,6 +241,11 @@ function refresh() {
   }
 }
 
+/// What holds a dummy: a belt, or the harness of a child seat, and a frontal airbag in front.
+function restraintOf(o) {
+  const held = o.dummy === "child3" ? "harness" : "belt";
+  return t("restraint." + (o.belted ? (o.hasAirbag ? held + "Both" : held) : o.hasAirbag ? "airbag" : "none"));
+}
 function occupants(r) {
   const host = $("occupant-cards");
   const key = `${r.generation}:${r.occupants.map(o => o.seat + o.dummy).join()}:${language}`;
@@ -252,10 +259,10 @@ function occupants(r) {
       card.className = "dummy";
       card.innerHTML = `<header><div><b></b><small></small></div><div class="risk"><b></b><small></small></div></header><div class="criteria"></div>`;
       card.querySelector("b").textContent = o.dummy === "adult" ? t("seat." + o.seat) : `${t("seat." + o.seat)} · ${t("dummy." + o.dummy)}`;
-      card.querySelector("small").textContent = t("restraint." + (o.belted ? (o.airbag ? "both" : "belt") : o.airbag ? "airbag" : "none"));
+      card.querySelector("small").textContent = restraintOf(o);
       card.querySelector(".risk small").textContent = t("risk");
       host.append(card);
-      for (const [name, series] of [["head", ["head", "chest"]], ["belt", ["belt", "femurLeft", "femurRight"]], ...(o.airbag ? [["airbag", ["airbag"]]] : [])]) {
+      for (const [name, series] of [["head", ["head", "chest"]], ["belt", ["belt", "femurLeft", "femurRight"]], ...(o.hasAirbag ? [["airbag", ["airbag"]]] : [])]) {
         const box = document.createElement("div");
         box.className = "chart";
         box.innerHTML = `<header><b></b><small></small><div class="keys"></div></header><canvas></canvas>`;
@@ -280,7 +287,7 @@ function occupants(r) {
     const card = host.children[index], j = o.injuries, limits = o.limits ?? state.catalogue.limits;
     if (!card) continue;
     card.querySelector(".risk b").textContent = `${format(j.combinedRisk * 100)} %`;
-    const restraint = t("restraint." + (o.belted ? (o.airbag ? "both" : "belt") : o.airbag ? "airbag" : "none"));
+    const restraint = restraintOf(o);
     card.querySelector("header small").textContent = j.ejection > 0.005
       ? `${restraint} · ${t(j.ejection > 0.995 ? "ejection.complete" : "ejection.partial")} (${format(j.ejection * 100)} %)` : restraint;
     const rows = [["hic", j.hic15, limits.hic15, 0, ""], ["chest", j.chestClip, limits.chestClip, 1, "g"], ["deflection", j.chestDeflection, limits.chestDeflection, 0, "mm"],
@@ -438,7 +445,8 @@ async function watch() {
         Object.assign(state.test, { scenario: s.scenario[0], vehicle: s.scenario[1], solver: s.scenario[2], speed: Math.round(s.scenario[3]), overlap: Math.round(s.scenario[4] * 100),
           duration: Math.round(s.scenario[5] * 1000), mesh: Math.round(s.scenario[6] * 1000), driver: s.scenario.slice(7, 10).map(Boolean), passenger: s.scenario.slice(10, 13).map(Boolean),
           opponent: s.scenario[13] ?? 1, opponentSpeed: Math.round(s.scenario[14] ?? 50), rearLeft: s.scenario.slice(16, 18).map(Boolean), rearRight: s.scenario.slice(19, 21).map(Boolean),
-          dummies: { passenger: s.scenario[15] ?? 0, rearLeft: s.scenario[18] ?? 1, rearRight: s.scenario[21] ?? 2 } });
+          dummies: { passenger: s.scenario[15] ?? 0, rearLeft: s.scenario[18] ?? 1, rearRight: s.scenario[21] ?? 2 },
+          azimuth: s.scenario[22] ?? 0, elevation: s.scenario[23] ?? 0, opponentAzimuth: s.scenario[24] ?? 0, opponentElevation: s.scenario[25] ?? 0 });
         build();
       }
       const now = performance.now();
@@ -459,7 +467,7 @@ async function watch() {
 function run() {
   const x = state.test;
   call("sim.run", [x.scenario, x.vehicle, x.solver, x.speed, x.overlap / 100, x.duration / 1000, x.mesh / 1000, ...x.driver.map(Number), ...x.passenger.map(Number), x.opponent, x.opponentSpeed,
-    x.dummies.passenger, ...x.rearLeft.map(Number), x.dummies.rearLeft, ...x.rearRight.map(Number), x.dummies.rearRight]);
+    x.dummies.passenger, ...x.rearLeft.map(Number), x.dummies.rearLeft, ...x.rearRight.map(Number), x.dummies.rearRight, ...angles.map(id => x[id])]);
   if (matchMedia("(max-width: 900px)").matches) panel("setup", false);
 }
 
@@ -475,7 +483,7 @@ function panel(name, open) {
 }
 
 function wire() {
-  for (const id of ["speed", "overlap", "duration", "mesh", "opponentSpeed"]) $(id).addEventListener("input", event => { state.test[id] = Number(event.target.value); sliders(); });
+  for (const id of ["speed", "overlap", "duration", "mesh", "opponentSpeed", ...angles]) $(id).addEventListener("input", event => { state.test[id] = Number(event.target.value); sliders(); });
   for (const seat of seats) {
     for (const [i, part] of ["present", "belt", "airbag"].entries())
       $(`${seat}-${part}`)?.addEventListener("change", event => { state.test[seat][i] = event.target.checked; sliders(); });

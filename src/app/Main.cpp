@@ -32,7 +32,10 @@ int usage() {
     std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall|vehicleToVehicle");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
     std::println("  --speed <km/h>  --overlap <0.1 to 1>  --mesh <metres>  --duration <seconds>");
+    std::println("  --azimuth <degrees, -45 to 45>   the vehicle turned about the vertical, nose to the left when positive");
+    std::println("  --elevation <degrees, -10 to 15> its nose lifted about the rear wheels, or dropped about the front ones");
     std::println("  --opponent cityCar|sedan|suv|van  --opponent-speed <km/h>   the other vehicle of vehicleToVehicle");
+    std::println("  --opponent-azimuth <degrees>  --opponent-elevation <degrees>   its attitude");
     std::println("  --obj <file>    the mesh (model) or its last state (run) as Wavefront OBJ");
     std::println("  --csv <file>    time histories of a run");
     std::println("  --dummies <file>  positions of the bodies of the dummies, frame by frame, as CSV");
@@ -75,6 +78,7 @@ int main(int argc, char** argv) {
     double viewTime = 0.06;
     int sequence = 1;
     std::optional<double> speed, duration, overlap, opponentSpeed;
+    double azimuth = 0, elevation = 0, opponentAzimuth = 0, opponentElevation = 0;
     std::optional<VehicleKind> opponent;
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
@@ -109,6 +113,10 @@ int main(int argc, char** argv) {
             opponent = parseKind<VehicleKind>(value(), 4);
             if (!opponent)
                 return usage();
+        } else if (arguments[i] == "--azimuth" || arguments[i] == "--elevation" || arguments[i] == "--opponent-azimuth" || arguments[i] == "--opponent-elevation") {
+            double& angle = arguments[i] == "--azimuth" ? azimuth : arguments[i] == "--elevation" ? elevation : arguments[i] == "--opponent-azimuth" ? opponentAzimuth : opponentElevation;
+            const bool turn = arguments[i].ends_with("azimuth");
+            angle = degrees(std::clamp(std::atof(std::string(value()).c_str()), turn ? -45.0 : -10.0, turn ? 45.0 : 15.0));
         } else if (arguments[i] == "--opponent-speed") {
             opponentSpeed = kilometresPerHour(std::atof(std::string(value()).c_str()));
         } else if (arguments[i] == "--duration") {
@@ -175,6 +183,10 @@ int main(int argc, char** argv) {
         scenario.duration = *duration;
     if (overlap)
         scenario.overlap = *overlap;
+    scenario.azimuth = azimuth;
+    scenario.elevation = elevation;
+    scenario.opponentAzimuth = opponentAzimuth;
+    scenario.opponentElevation = opponentElevation;
     if (opponent)
         scenario.opponent = *opponent;
     if (opponentSpeed)

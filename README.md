@@ -23,8 +23,10 @@ other than a Vulkan driver, meant for teaching, for outreach and for the curious
   restraints.
 - **Four solvers** for the same scenario, from explicit finite elements to a three-mass model, so that what each one
   sees, and what it costs, can be compared.
-- **Articulated dummies** of the Hybrid III kind, belted or not, with airbags, and the injury criteria of regulatory
-  tests.
+- **Articulated dummies** of the Hybrid III kind, adults and children, in four seats, belted or not, with airbags,
+  and the injury criteria of regulatory tests.
+- **Glass that breaks**, openings a dummy can leave by, and vehicles that can be turned or have their nose lifted, so
+  that one rides over the other.
 - **Eight views** in the manner of the industry's tools, from wireframe to stress contours and to a textured, shadowed
   rendering.
 - **Free playback**: from real time down to 1/200, with a slider that moves anywhere in the impact.
@@ -45,8 +47,9 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png crash.png
 In the interface:
 
 - **Test**: seven configurations (full-width frontal, offset frontal against a deformable barrier, small overlap,
-  frontal pole, side pole, oblique wall, two vehicles head-on), four vehicles, four solvers, speed, overlap, duration, mesh size, a driver
-  and a passenger with or without belt and airbag.
+  frontal pole, side pole, oblique wall, two vehicles head-on), four vehicles, four solvers, speed, overlap, the
+  azimuth and the elevation of each vehicle, duration, mesh size, and four seats: a driver, a passenger and two rear
+  seats, each with or without its belt and airbag, and for all but the driver a choice of adult or child dummy.
 - **Playback**: from real time down to 1/200, looping or not; the time slider moves freely along the deceleration
   pulse, even while the computation is running, within the part already computed. Space, arrow keys (1 ms, 10 ms with
   Shift), Home and End on the keyboard.
@@ -240,23 +243,53 @@ models break most of it.
 
 ## Two vehicles
 
-`vehicleToVehicle` runs two vehicles head-on: any of the four against any other, each at its own speed, with a full
-or a partial overlap (the drivers' sides meet).
+`vehicleToVehicle` runs two vehicles against each other: any of the four against any other, each at its own speed,
+with a full or a partial overlap (the drivers' sides meet), and each with its own attitude (see below).
 
 ```sh
 build/release/bin/impactsim run --scenario vehicleToVehicle --vehicle cityCar --opponent suv --speed 50 --opponent-speed 30
 ```
 
-Each vehicle has its own solver. The two meet on a plane normal to their path, which each sees as a rigid barrier
-covering the width they share; the plane is light and moves as the difference between the two reactions commands, so
-that the vehicles exchange momentum through it. Each structure is computed in the frame of that plane, where its
-barrier is at rest, with the inertial force of the frame applied to every node. The summary reports, for both
-vehicles, the change of velocity, the peak deceleration and the crush, and how well momentum and energy are kept.
+Each vehicle has its own solver. The two meet on a rigid surface that lies halfway between their two fronts, which
+each sees as an obstacle. The surface is read once, before the impact, along the direction of travel: where both
+vehicles show a front, it stands midway between the two skins; where only one does, there is nothing. Two fronts that
+mirror each other give a plane; a nose that is lifted gives a ramp that runs back over the bonnet of the lower vehicle,
+up which the first one climbs. The surface is light and moves along the path as the difference between the two
+reactions commands, so that the vehicles exchange momentum through it. Each structure is computed in the frame of that
+surface, where its obstacle is at rest, with the inertial force of the frame applied to every node. The summary
+reports, for both vehicles, the change of velocity, the peak deceleration and the crush, and how well momentum and
+energy are kept.
 
 Two identical vehicles at the same speed give what one gives against a rigid wall, and the changes of velocity are in
-the inverse ratio of the masses: both are checked by the tests, with each of the four solvers. What the plane leaves
-out is what a flat rigid face cannot do: one vehicle riding over or under the other, a rail of one entering the other
-between its rails, and any impact that is not head-on. The dummies sit in the first vehicle only.
+the inverse ratio of the masses: both are checked by the tests, with each of the four solvers. The dummies sit in the
+first vehicle only.
+
+## Attitude of the vehicles
+
+Each vehicle can be given two angles before the impact, in every scenario:
+
+- an **azimuth**, from -45 to 45 degrees: the vehicle is turned about the vertical, away from the path it keeps
+  travelling on, nose to the left when positive, as one that skids;
+- an **elevation**, from -10 to 15 degrees: its nose is lifted about the rear wheels when positive, as over a bump, or
+  dropped about the front wheels when negative, as under hard braking. The velocity stays horizontal.
+
+```sh
+build/release/bin/impactsim run --scenario vehicleToVehicle --elevation 8 --opponent-elevation -3
+build/release/bin/impactsim run --scenario fullWidthFrontal --azimuth 20
+```
+
+With the elevation, one vehicle rides over the other: the lifted nose passes above the bonnet of the opponent and
+climbs it up to the windscreen, which the glazing model then breaks. With the mass-spring solver, two saloons at
+50 km/h each read 46 g and 369 mm of crush when level; with one nose lifted by 8 degrees, that vehicle reads 28 g, takes
+twice as long to stop and travels 0.71 m after the contact, over its opponent. The lumped-parameter model, which knows one
+direction only, crushes each column of the structure from the moment the obstacle reaches it, so that it too shows what
+passes above and what is held.
+
+What this leaves out: the surface keeps the shape it had before the impact and does not follow the structures as they
+fold; it moves along the path only, so the vehicles exchange momentum along that direction and not sideways or
+vertically (what one presses down on the other is taken by the surface, not by the suspension of the lower vehicle);
+and a part of one vehicle that goes past the edge of the surface meets nothing of the other. A rail of one entering the
+other between its rails is not modelled either.
 
 ## Interface
 
@@ -292,8 +325,10 @@ the files of the `ui` directory ahead of the embedded ones.
 - A pane that a dummy breaks is broken for the picture and for that dummy only: the structure, computed first, keeps
   its stiffness, and the other dummy still finds it whole. Each dummy knows the window beside it and the windscreen;
   it cannot leave by another opening, and the opposing vehicle is not an obstacle for a body that is out.
-- Two vehicles meet on a flat rigid plane: no override or underride, no interlocking of their structures, head-on
-  impacts only, and no dummies in the opposing vehicle. In the interface, a camera that follows the vehicle follows the
+- Two vehicles meet on a rigid surface drawn before the impact halfway between their fronts: it lets one ride over
+  the other, but does not follow the structures as they fold, carries momentum along the path only, and leaves out
+  the interlocking of their structures. The vehicles travel towards each other on one line: no impact from the side
+  or from behind. No dummies in the opposing vehicle. In the interface, a camera that follows the vehicle follows the
   first one.
 - On Windows and macOS, continuous integration builds and tests the computation but does not run the renderer or open
   the window (its machines have no Vulkan driver); both are exercised on Linux, with the lavapipe software driver and

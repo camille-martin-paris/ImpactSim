@@ -555,6 +555,7 @@ Simulation::Simulation(const Scenario& scenario) : state(std::make_unique<State>
     options.obstacle = s.scene.obstacle;
     options.vehicle = &s.scene.vehicle.spec;
     options.sideImpact = scenario.kind == ScenarioKind::sidePole;
+    options.columns = !options.sideImpact && (scenario.azimuth != 0 || scenario.elevation != 0);
     switch (scenario.kind) {
     case ScenarioKind::fullWidthFrontal: options.engagement = 1.0; break;
     case ScenarioKind::offsetDeformable: options.engagement = 0.35 + 0.65 * scenario.overlap; break;
@@ -562,7 +563,8 @@ Simulation::Simulation(const Scenario& scenario) : state(std::make_unique<State>
     case ScenarioKind::frontalPole: options.engagement = 0.55; break;
     case ScenarioKind::obliqueWall: options.engagement = 0.80; break;
     case ScenarioKind::sidePole: options.engagement = 1.0; break;
-    case ScenarioKind::vehicleToVehicle: options.engagement = 0.35 + 0.65 * std::clamp(scenario.overlap, 0.0, 1.0); break;
+    // Two vehicles engage each other over what their fronts share: less when one is offset, or rides over the other.
+    case ScenarioKind::vehicleToVehicle: options.engagement = 0.35 + 0.65 * std::clamp(std::min(scenario.overlap, s.scene.facing / 0.9), 0.0, 1.0); break;
     }
     if (twoVehicles) {
         // The plane starts with the velocity that lets both vehicles reach it at the same instant.
@@ -572,6 +574,7 @@ Simulation::Simulation(const Scenario& scenario) : state(std::make_unique<State>
         SolverOptions theirs = options;
         theirs.obstacle = opponent.obstacle;
         theirs.vehicle = &opponent.vehicle.spec;
+        theirs.engagement = 0.35 + 0.65 * std::clamp(std::min(scenario.overlap, opponent.facing / 0.9), 0.0, 1.0);
         // Both structures advance with the same step, the shorter of the two.
         Body probe;
         probe.start(opponent.vehicle.mesh, theirs, {});

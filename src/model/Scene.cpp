@@ -30,6 +30,36 @@ std::pair<double, Vec3> roundedBox(const Vec3& p, const Vec3& halfExtent, double
 }  // namespace
 
 std::pair<double, Vec3> Obstacle::distance(const Vec3& p) const {
+    if (kind == ObstacleKind::surface) {
+        constexpr std::pair<double, Vec3> clear{1e3, Vec3{-1, 0, 0}};
+        if (gridY < 2 || gridZ < 2 || surface.size() != std::size_t{gridY} * gridZ)
+            return clear;
+        const double stepY = 2 * halfExtent.y / (gridY - 1), stepZ = 2 * halfExtent.z / (gridZ - 1);
+        const double u = (p.y - centre.y + halfExtent.y) / stepY, w = (p.z - centre.z + halfExtent.z) / stepZ;
+        if (!(u >= 0 && w >= 0 && u < gridY - 1 && w < gridZ - 1))
+            return clear;
+        const auto iy = static_cast<std::uint32_t>(u), iz = static_cast<std::uint32_t>(w);
+        const double fy = u - iy, fz = w - iz;
+        const std::size_t corner = std::size_t{iz} * gridY + iy;
+        const double a = static_cast<double>(surface[corner]), b = static_cast<double>(surface[corner + 1]), c = static_cast<double>(surface[corner + gridY]), d = static_cast<double>(surface[corner + gridY + 1]);
+        if (!std::isfinite(a + b + c + d))
+            return clear;
+        const double x = (a * (1 - fy) + b * fy) * (1 - fz) + (c * (1 - fy) + d * fy) * fz;
+        const double slopeY = ((b - a) * (1 - fz) + (d - c) * fz) / stepY, slopeZ = ((c - a) * (1 - fy) + (d - b) * fy) / stepZ;
+        const double steep = std::sqrt(1 + slopeY * slopeY + slopeZ * slopeZ);
+        const double depth = (p.x - x) / steep;
+        const Vec3 normal = Vec3{-1, slopeY, slopeZ} / steep;
+        if (depth <= 0)
+            return {-depth, normal};
+        // Behind the surface: what came in by its edge leaves by its edge.
+        const auto in = [&](std::size_t i) { return static_cast<double>(inset[i]); };
+        const double edge = (in(corner) * (1 - fy) + in(corner + 1) * fy) * (1 - fz) + (in(corner + gridY) * (1 - fy) + in(corner + gridY + 1) * fy) * fz;
+        if (edge >= depth)
+            return {-depth, normal};
+        const Vec3 away{0, -((in(corner + 1) - in(corner)) * (1 - fz) + (in(corner + gridY + 1) - in(corner + gridY)) * fz) / stepY,
+                        -((in(corner + gridY) - in(corner)) * (1 - fy) + (in(corner + gridY + 1) - in(corner + 1)) * fy) / stepZ};
+        return {-edge, normalized(away, normal)};
+    }
     if (kind == ObstacleKind::pole) {
         const double dx = p.x - centre.x, dy = p.y - centre.y;
         const double d = std::hypot(dx, dy);
@@ -44,6 +74,8 @@ std::pair<double, Vec3> Obstacle::distance(const Vec3& p) const {
 }
 
 Vec3 Obstacle::faceNormal() const {
+    if (kind == ObstacleKind::surface)
+        return {-1, 0, 0};
     return Quat::fromAxisAngle({0, 0, 1}, yaw).rotate({-1, 0, 0});
 }
 
@@ -134,14 +166,136 @@ Vec3 bringTo(Mesh& mesh, const Obstacle& obstacle) {
     return shift;
 }
 
-/// The plane where two vehicles meet, as one of them sees it: a rigid face at x = 0 over the band of y they share.
-Obstacle meetingPlane(double low, double high, bool whole) {
-    Obstacle plane;
-    plane.kind = whole ? ObstacleKind::rigidWall : ObstacleKind::rigidBarrier;
-    plane.radius = whole ? 0.0 : 0.08;
-    plane.halfExtent = {0.4, whole ? 1.9 : (high - low) / 2, 1.1};
-    plane.centre = {plane.halfExtent.x, whole ? 0.0 : (low + high) / 2, plane.halfExtent.z};
-    return plane;
+/// Stands a mesh on the ground; returns how far it was lifted.
+double ground(Mesh& mesh) {
+    const double lift = -mesh.bounds().first.z;
+    for (Vec3& node : mesh.nodes)
+        node.z += lift;
+    return lift;
+}
+
+/// A grid of points over y and z, on which the fronts of two vehicles are compared.
+struct Lattice {
+    double lowY = 0, lowZ = 0, step = 0.04;
+    std::uint32_t countY = 0, countZ = 0;
+    [[nodiscard]] std::size_t size() const { return std::size_t{countY} * countZ; }
+};
+
+/// The front of a vehicle seen along X: at each point of the lattice, the largest `x` of its skin, or nothing. `where`
+/// gives the position of a node.
+template <typename Where>
+std::vector<float> frontOf(const Mesh& mesh, const Lattice& lattice, Where&& where) {
+    constexpr float none = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float> front(lattice.size(), none);
+    for (const Triangle& triangle : mesh.triangles) {
+        const Vec3 a = where(mesh.nodes[triangle.nodes[0]]), b = where(mesh.nodes[triangle.nodes[1]]), c = where(mesh.nodes[triangle.nodes[2]]);
+        const double area = (b.y - a.y) * (c.z - a.z) - (c.y - a.y) * (b.z - a.z);
+        if (std::abs(area) < 1e-9)
+            continue;
+        const auto index = [&](double value, double low, std::uint32_t count, double round) {
+            return static_cast<std::uint32_t>(std::clamp(std::floor((value - low) / lattice.step + round), 0.0, static_cast<double>(count - 1)));
+        };
+        const std::uint32_t y0 = index(std::min({a.y, b.y, c.y}), lattice.lowY, lattice.countY, 0), y1 = index(std::max({a.y, b.y, c.y}), lattice.lowY, lattice.countY, 1);
+        const std::uint32_t z0 = index(std::min({a.z, b.z, c.z}), lattice.lowZ, lattice.countZ, 0), z1 = index(std::max({a.z, b.z, c.z}), lattice.lowZ, lattice.countZ, 1);
+        for (std::uint32_t iz = z0; iz <= z1; ++iz)
+            for (std::uint32_t iy = y0; iy <= y1; ++iy) {
+                const double y = lattice.lowY + iy * lattice.step, z = lattice.lowZ + iz * lattice.step;
+                const double u = ((b.y - y) * (c.z - z) - (c.y - y) * (b.z - z)) / area, v = ((c.y - y) * (a.z - z) - (a.y - y) * (c.z - z)) / area;
+                const double w = 1 - u - v;
+                if (u < -1e-3 || v < -1e-3 || w < -1e-3)
+                    continue;
+                float& here = front[std::size_t{iz} * lattice.countY + iy];
+                const auto x = static_cast<float>(u * a.x + v * b.x + w * c.x);
+                if (!(here >= x))
+                    here = x;
+            }
+    }
+    // A point that the skin misses between two elements takes the value of those around it.
+    std::vector<float> filled = front;
+    for (std::uint32_t iz = 1; iz + 1 < lattice.countZ; ++iz)
+        for (std::uint32_t iy = 1; iy + 1 < lattice.countY; ++iy) {
+            const std::size_t at = std::size_t{iz} * lattice.countY + iy;
+            if (std::isfinite(front[at]))
+                continue;
+            float sum = 0;
+            int count = 0;
+            for (const std::size_t other : {at - 1, at + 1, at - lattice.countY, at + lattice.countY, at - lattice.countY - 1, at - lattice.countY + 1,
+                                            at + lattice.countY - 1, at + lattice.countY + 1})
+                if (std::isfinite(front[other])) {
+                    sum += front[other];
+                    ++count;
+                }
+            if (count >= 6)
+                filled[at] = sum / static_cast<float>(count);
+        }
+    return filled;
+}
+
+/// The surface where two vehicles meet, as the first one sees it: at each point of the lattice where both show a front,
+/// halfway between the two.
+Obstacle meetingSurface(const Lattice& lattice, std::vector<float> surface) {
+    Obstacle result;
+    result.kind = ObstacleKind::surface;
+    result.gridY = lattice.countY;
+    result.gridZ = lattice.countZ;
+    float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
+    for (const float x : surface)
+        if (std::isfinite(x)) {
+            low = std::min(low, x);
+            high = std::max(high, x);
+        }
+    if (low > high)
+        low = high = 0;
+    result.halfExtent = {0.5 * static_cast<double>(high - low) + 0.3, 0.5 * lattice.step * (lattice.countY - 1), 0.5 * lattice.step * (lattice.countZ - 1)};
+    result.centre = {0.5 * static_cast<double>(high + low), lattice.lowY + result.halfExtent.y, lattice.lowZ + result.halfExtent.z};
+    // How far each point is from the edge of the surface, by a few sweeps over the grid.
+    std::vector<float> inset(surface.size(), 0.0f);
+    const auto step = static_cast<float>(lattice.step);
+    for (std::size_t i = 0; i < surface.size(); ++i)
+        inset[i] = std::isfinite(surface[i]) ? 1e3f : 0.0f;
+    const auto relax = [&](std::uint32_t iy, std::uint32_t iz) {
+        const std::size_t at = std::size_t{iz} * lattice.countY + iy;
+        if (iy == 0 || iz == 0 || iy + 1 == lattice.countY || iz + 1 == lattice.countZ) {
+            inset[at] = 0;
+            return;
+        }
+        for (const auto& [other, cost] : {std::pair{at - 1, step}, std::pair{at + 1, step}, std::pair{at - lattice.countY, step}, std::pair{at + lattice.countY, step},
+                                          std::pair{at - lattice.countY - 1, 1.414f * step}, std::pair{at - lattice.countY + 1, 1.414f * step},
+                                          std::pair{at + lattice.countY - 1, 1.414f * step}, std::pair{at + lattice.countY + 1, 1.414f * step}})
+            inset[at] = std::min(inset[at], inset[other] + cost);
+    };
+    for (int sweep = 0; sweep < 2; ++sweep) {
+        for (std::uint32_t iz = 0; iz < lattice.countZ; ++iz)
+            for (std::uint32_t iy = 0; iy < lattice.countY; ++iy)
+                relax(iy, iz);
+        for (std::uint32_t iz = lattice.countZ; iz-- > 0;)
+            for (std::uint32_t iy = lattice.countY; iy-- > 0;)
+                relax(iy, iz);
+    }
+    // The surface ends one step before the first point without one: there, a node that comes in by the edge finds no depth.
+    for (float& value : inset)
+        value = std::max(0.0f, value - step);
+    result.surface = std::move(surface);
+    result.inset = std::move(inset);
+    return result;
+}
+
+/// The same surface as the opponent sees it, in its own frame.
+Obstacle mirrored(const Obstacle& surface, double lateral) {
+    Obstacle result = surface;
+    result.centre = {-surface.centre.x, lateral - surface.centre.y, surface.centre.z};
+    for (std::uint32_t iz = 0; iz < surface.gridZ; ++iz)
+        for (std::uint32_t iy = 0; iy < surface.gridY; ++iy) {
+            const std::size_t from = std::size_t{iz} * surface.gridY + (surface.gridY - 1 - iy), to = std::size_t{iz} * surface.gridY + iy;
+            result.surface[to] = -surface.surface[from];
+            result.inset[to] = surface.inset[from];
+        }
+    return result;
+}
+
+/// A vehicle turned by `yaw` about the vertical, its nose lifted by `elevation`.
+Quat attitudeOf(double yaw, double elevation) {
+    return Quat::fromAxisAngle({0, 0, 1}, yaw) * Quat::fromAxisAngle({0, 1, 0}, -elevation);
 }
 
 /// Adds the opponent to the mesh of the scene, where it stands in the world.
@@ -178,6 +332,7 @@ void append(Mesh& mesh, const Opponent& opponent) {
 
 Scene buildScene(const Scenario& scenario) {
     Scene scene;
+    scene.vehicleYaw = scenario.azimuth;
     VehicleSpec spec = vehicleSpec(scenario.vehicle);
     spec.meshSize = std::clamp(scenario.meshSize, 0.05, 0.30);
     scene.vehicle = buildVehicle(spec);
@@ -214,12 +369,12 @@ Scene buildScene(const Scenario& scenario) {
     case ScenarioKind::sidePole: {
         // The vehicle travels sideways, its left side leading, 75 degrees from its own axis; the pole is in line with the
         // driver's head.
-        scene.vehicleYaw = -degrees(75);
+        scene.vehicleYaw = -degrees(75) + scenario.azimuth;
         obstacle.kind = ObstacleKind::pole;
         obstacle.radius = 0.127;
         obstacle.halfExtent = {obstacle.radius, obstacle.radius, 1.2};
         const Seat& driver = scene.vehicle.seats.front();
-        const Vec3 head = Quat::fromAxisAngle({0, 0, 1}, scene.vehicleYaw).rotate(driver.hPoint + Vec3{-0.20, 0, 0.6});
+        const Vec3 head = attitudeOf(scene.vehicleYaw, scenario.elevation).rotate(driver.hPoint + Vec3{-0.20, 0, 0.6});
         obstacle.centre = {obstacle.radius, head.y, 1.2};
         break;
     }
@@ -232,7 +387,6 @@ Scene buildScene(const Scenario& scenario) {
         break;
     }
     case ScenarioKind::vehicleToVehicle: {
-        // The two drivers' sides meet: with less than a full overlap, each vehicle is offset to its own right.
         Opponent& opponent = scene.opponent.emplace();
         VehicleSpec other = vehicleSpec(scenario.opponent);
         other.meshSize = spec.meshSize;
@@ -241,26 +395,97 @@ Scene buildScene(const Scenario& scenario) {
             other.colour = {0.16f, 0.30f, 0.52f};
         opponent.vehicle = buildVehicle(other);
         opponent.speed = scenario.opponentSpeed;
-        const bool whole = overlap > 0.99;
-        opponent.lateral = whole ? 0.0 : (1 - overlap) * (width + other.width) / 2;
-        const double low = std::max(-width / 2, opponent.lateral - other.width / 2), high = std::min(width / 2, opponent.lateral + other.width / 2);
-        obstacle = meetingPlane(low, high, whole);
-        opponent.obstacle = meetingPlane(opponent.lateral - high, opponent.lateral - low, whole);
         break;
     }
     }
 
-    // Place the vehicle, then bring it along X until a small gap separates it from the obstacle.
-    scene.vehicle.mesh.place(scene.vehicleYaw, {});
-    scene.vehicleOrigin = bringTo(scene.vehicle.mesh, obstacle);
-    if (scene.opponent) {
-        Opponent& opponent = *scene.opponent;
-        bringTo(opponent.vehicle.mesh, opponent.obstacle);
-        opponent.first = scene.vehicle.mesh;
-        opponent.firstNode = static_cast<std::uint32_t>(scene.vehicle.mesh.nodes.size());
-        opponent.firstTriangle = static_cast<std::uint32_t>(scene.vehicle.mesh.triangles.size());
-        append(scene.vehicle.mesh, opponent);
+    // Place the vehicle on its wheels, with its attitude.
+    scene.attitude = attitudeOf(scene.vehicleYaw, scenario.elevation);
+    Mesh& mesh = scene.vehicle.mesh;
+    mesh.place(scene.attitude, {});
+    scene.vehicleOrigin = {0, 0, ground(mesh)};
+    if (!scene.opponent) {
+        // Bring it along X until a small gap separates it from the obstacle.
+        scene.vehicleOrigin += bringTo(mesh, obstacle);
+        return scene;
     }
+
+    Opponent& opponent = *scene.opponent;
+    Mesh& theirs = opponent.vehicle.mesh;
+    theirs.place(attitudeOf(scenario.opponentAzimuth, scenario.opponentElevation), {});
+    ground(theirs);
+    // The two drivers' sides meet: with less than a full overlap, each vehicle is offset to its own right.
+    const auto [lowA, highA] = mesh.bounds();
+    const auto [lowB, highB] = theirs.bounds();
+    opponent.lateral = (lowA.y + highA.y) / 2 + (lowB.y + highB.y) / 2 + (1 - overlap) * (highA.y - lowA.y + highB.y - lowB.y) / 2;
+    // Nose to nose at x = 0, the fronts of both are read on the same grid.
+    for (Vec3& node : mesh.nodes)
+        node.x -= highA.x;
+    for (Vec3& node : theirs.nodes)
+        node.x -= highB.x;
+    scene.vehicleOrigin.x -= highA.x;
+    Lattice lattice;
+    lattice.lowY = std::min(lowA.y, opponent.lateral - highB.y) - 2 * lattice.step;
+    lattice.lowZ = -2 * lattice.step;
+    lattice.countY = static_cast<std::uint32_t>((std::max(highA.y, opponent.lateral - lowB.y) - lattice.lowY) / lattice.step) + 4;
+    lattice.countZ = static_cast<std::uint32_t>((std::max(highA.z, highB.z) - lattice.lowZ) / lattice.step) + 4;
+    const std::vector<float> ours = frontOf(mesh, lattice, [](const Vec3& p) { return p; });
+    // Of the opponent, seen from the world: the nearest of its skin, which is the largest x of its own frame.
+    const std::vector<float> facing = frontOf(theirs, lattice, [&](const Vec3& p) { return Vec3{p.x, opponent.lateral - p.y, p.z}; });
+    float nearest = std::numeric_limits<float>::max();
+    std::size_t where = 0, shared = 0, countA = 0, countB = 0;
+    for (std::size_t i = 0; i < ours.size(); ++i) {
+        countA += std::isfinite(ours[i]);
+        countB += std::isfinite(facing[i]);
+        if (!std::isfinite(ours[i] + facing[i]))
+            continue;
+        ++shared;
+        // The gap between the two skins along X, were both noses at x = 0.
+        const float between = -facing[i] - ours[i];
+        if (between < nearest) {
+            nearest = between;
+            where = i;
+        }
+    }
+    scene.facing = countA ? static_cast<double>(shared) / static_cast<double>(countA) : 0.0;
+    opponent.facing = countB ? static_cast<double>(shared) / static_cast<double>(countB) : 0.0;
+    // Each vehicle then stands back so that a small gap is left where they are nearest, on either side of x = 0.
+    constexpr double gap = 0.03;
+    const double shiftA = (shared ? -static_cast<double>(ours[where]) : 0.0) - gap, shiftB = (shared ? -static_cast<double>(facing[where]) : 0.0) - gap;
+    for (Vec3& node : mesh.nodes)
+        node.x += shiftA;
+    for (Vec3& node : theirs.nodes)
+        node.x += shiftB;
+    scene.vehicleOrigin.x += shiftA;
+    // The surface lies halfway between the two skins, and clear of both: where a skin steps back, between two points of
+    // the grid, the surface stays in front of what stands around.
+    std::vector<float> surface(ours.size(), std::numeric_limits<float>::quiet_NaN());
+    constexpr float clear = 0.006f;
+    for (std::uint32_t iz = 1; iz + 1 < lattice.countZ; ++iz)
+        for (std::uint32_t iy = 1; iy + 1 < lattice.countY; ++iy) {
+            const std::size_t i = std::size_t{iz} * lattice.countY + iy;
+            if (!std::isfinite(ours[i] + facing[i]))
+                continue;
+            float foremost = ours[i], theirForemost = facing[i];
+            for (const std::size_t row : {i - lattice.countY, i, i + lattice.countY})
+                for (const std::size_t other : {row - 1, row, row + 1}) {
+                    if (std::isfinite(ours[other]))
+                        foremost = std::max(foremost, ours[other]);
+                    if (std::isfinite(facing[other]))
+                        theirForemost = std::max(theirForemost, facing[other]);
+                }
+            const float low = foremost + static_cast<float>(shiftA) + clear, high = -(theirForemost + static_cast<float>(shiftB)) - clear;
+            const float middle = 0.5f * ((ours[i] + static_cast<float>(shiftA)) - (facing[i] + static_cast<float>(shiftB)));
+            surface[i] = low <= high ? std::clamp(middle, low, high) : 0.5f * (low + high);
+        }
+    obstacle = meetingSurface(lattice, std::move(surface));
+    obstacle.standoff = gap;
+    opponent.obstacle = mirrored(obstacle, opponent.lateral);
+
+    opponent.first = mesh;
+    opponent.firstNode = static_cast<std::uint32_t>(mesh.nodes.size());
+    opponent.firstTriangle = static_cast<std::uint32_t>(mesh.triangles.size());
+    append(mesh, opponent);
     return scene;
 }
 

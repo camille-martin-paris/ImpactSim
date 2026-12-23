@@ -207,6 +207,68 @@ int main() {
         suite.check(simulation.summary().momentumError < 0.05, std::format("momentum is kept ({:.2f} %)", simulation.summary().momentumError * 100));
     });
 
+    suite.test("a vehicle whose nose is lifted rides over the other", [&] {
+        // How far the two vehicles are past each other along X at the end.
+        const auto passed = [&](SolverKind kind, double elevation) {
+            Scenario scenario = coarse(ScenarioKind::vehicleToVehicle, kind);
+            scenario.elevation = elevation;
+            Simulation simulation(scenario);
+            while (simulation.advance(10.0)) {
+            }
+            const std::uint32_t first = simulation.scene().opponent->firstNode;
+            const Frame& last = simulation.frames().back();
+            float ours = -1e9f, theirs = 1e9f;
+            for (std::uint32_t node = 0; node < last.positions.size(); ++node)
+                (node < first ? ours : theirs) = node < first ? std::max(ours, last.positions[node].x) : std::min(theirs, last.positions[node].x);
+            const Summary summary = simulation.summary();
+            suite.check(!simulation.diverged(), std::format("{}: stable", name(kind)));
+            suite.check(summary.energyError < 0.06, std::format("{}: the energy balance holds ({:.1f} %)", name(kind), summary.energyError * 100));
+            // The vehicle that was lifted comes down on its wheels, and the ground takes some momentum from it.
+            suite.check(summary.momentumError < 0.09, std::format("{}: momentum is kept along X ({:.1f} %)", name(kind), summary.momentumError * 100));
+            return std::pair{static_cast<double>(ours - theirs), summary};
+        };
+        for (const SolverKind kind : solvers) {
+            const auto [level, flat] = passed(kind, 0);
+            const auto [over, ramp] = passed(kind, degrees(8));
+            suite.check(level < 0.15, std::format("{}: level, the two fronts stop against each other ({:.2f} m past)", name(kind), level));
+            suite.check(over > level + 0.25, std::format("{}: lifted by 8 degrees, the vehicle goes {:.2f} m over its opponent", name(kind), over));
+            suite.check(ramp.peakDeceleration < 1.2 * flat.peakDeceleration, std::format("{}: and is slowed less hard ({:.0f} g against {:.0f} g)", name(kind), ramp.peakDeceleration, flat.peakDeceleration));
+        }
+    });
+
+    suite.test("a vehicle turned on its path meets a wall with a corner first and yaws", [&] {
+        for (const SolverKind kind : {SolverKind::massSpring, SolverKind::finiteElement, SolverKind::positionBased}) {
+            Scenario scenario = coarse(ScenarioKind::fullWidthFrontal, kind);
+            scenario.azimuth = degrees(20);
+            Simulation simulation(scenario);
+            while (simulation.advance(10.0)) {
+            }
+            suite.check(!simulation.diverged(), std::format("{}: stable", name(kind)));
+            suite.check(simulation.summary().energyError < 0.05, std::format("{}: the energy balance holds ({:.1f} %)", name(kind), simulation.summary().energyError * 100));
+            const double yaw = 2 * std::asin(std::clamp(simulation.frames().back().cabin.rotation.z, -1.0, 1.0));
+            suite.check(yaw > 0.02, std::format("{}: its right corner held, it swings further round ({:.3f} rad)", name(kind), yaw));
+        }
+        // The lumped model has one direction: it crushes the corner that leads and leaves the other.
+        Scenario scenario = coarse(ScenarioKind::fullWidthFrontal, SolverKind::lumpedParameter);
+        scenario.azimuth = degrees(20);
+        Simulation simulation(scenario);
+        while (simulation.advance(10.0)) {
+        }
+        const Mesh& mesh = simulation.scene().vehicle.mesh;
+        const Frame& first = simulation.frames().front(), & last = simulation.frames().back();
+        double leading = 0, trailing = 0;
+        const auto [low, high] = mesh.bounds();
+        for (std::uint32_t node = 0; node < mesh.nodes.size(); ++node) {
+            // How much less than the passenger cell each node travelled.
+            const double travel = static_cast<double>(last.positions[node].x - first.positions[node].x);
+            if (mesh.nodes[node].x > high.x - 0.25)
+                leading = std::max(leading, simulation.summary().dynamicCrush - travel);
+            if (mesh.nodes[node].y > high.y - 0.25)
+                trailing = std::max(trailing, simulation.summary().dynamicCrush - travel);
+        }
+        suite.check(leading > trailing + 0.1, std::format("lumped model: the leading corner is crushed more than the trailing one ({:.2f} m against {:.2f} m)", leading, trailing));
+    });
+
     suite.test("a pole in the side shatters the tempered glass it meets, and the shards fall", [&] {
         for (const SolverKind kind : solvers) {
             Simulation simulation(coarse(ScenarioKind::sidePole, kind));

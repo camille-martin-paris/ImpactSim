@@ -1079,6 +1079,7 @@ struct Renderer::State {
             const Obstacle& obstacle = scene.obstacle;
             const std::array<std::uint8_t, 4> grey{186, 184, 178, 255};
             switch (obstacle.kind) {
+            case ObstacleKind::surface: break;  // where two vehicles meet: nothing stands there
             case ObstacleKind::rigidWall: box(obstacle.centre, obstacle.halfExtent, obstacle.yaw, grey, concrete); break;
             case ObstacleKind::rigidBarrier: box(obstacle.centre, obstacle.halfExtent, obstacle.yaw, {70, 78, 92, 255}, steel); break;
             case ObstacleKind::pole: {

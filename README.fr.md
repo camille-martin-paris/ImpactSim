@@ -23,8 +23,10 @@ l'exécution autre qu'un pilote Vulkan, et s'adresse à l'enseignement, à la vu
   occupants et leurs retenues.
 - **Quatre méthodes de calcul** sur le même scénario, des éléments finis explicites au modèle à trois masses, pour
   comparer ce que chacune voit et ce qu'elle coûte.
-- **Des mannequins articulés** de type Hybrid III, ceinturés ou non, avec airbags, et les critères lésionnels des
-  essais réglementaires.
+- **Des mannequins articulés** de type Hybrid III, adultes et enfants, sur quatre places, ceinturés ou non, avec
+  airbags, et les critères lésionnels des essais réglementaires.
+- **Des vitres qui se brisent**, des ouvertures par lesquelles un mannequin peut sortir, et des véhicules que l'on peut
+  tourner ou dont on peut relever le nez, pour que l'un passe au-dessus de l'autre.
 - **Huit vues** à la manière des outils du métier, du fil de fer aux cartes de contrainte et au rendu texturé et ombré.
 - **Une lecture libre** : du temps réel au 1/200, avec un curseur qui se déplace sur toute la durée du choc.
 - **Une fenêtre native** sous Linux, Windows et macOS, ou le navigateur sur demande.
@@ -44,8 +46,10 @@ build/release/bin/impactsim render --time 0.09 --mode realistic --png choc.png
 Dans l'interface :
 
 - **Essai** : sept configurations (frontal pleine largeur, frontal décalé contre barrière déformable, faible
-  recouvrement, poteau frontal, poteau latéral, mur oblique, deux véhicules face à face), quatre véhicules, quatre méthodes de calcul, vitesse,
-  recouvrement, durée, taille de maille, conducteur et passager avec ou sans ceinture et airbag.
+  recouvrement, poteau frontal, poteau latéral, mur oblique, deux véhicules face à face), quatre véhicules, quatre méthodes de
+  calcul, vitesse, recouvrement, azimut et élévation de chaque véhicule, durée, taille de maille, et quatre places :
+  conducteur, passager et deux places arrière, chacune avec ou sans ceinture et airbag, et pour toutes sauf celle du
+  conducteur le choix d'un mannequin adulte ou enfant.
 - **Lecture** : du temps réel au 1/200, en boucle ou non ; le curseur de temps se déplace librement sur l'impulsion de
   décélération, y compris pendant le calcul, dans la partie déjà calculée. Espace, flèches (1 ms, 10 ms avec Maj),
   Début et Fin au clavier.
@@ -240,25 +244,55 @@ la plus grande partie.
 
 ## Deux véhicules
 
-`vehicleToVehicle` lance deux véhicules l'un contre l'autre, de face : n'importe lequel des quatre contre n'importe quel
-autre, chacun à sa vitesse, avec un recouvrement total ou partiel (les côtés conducteur se rencontrent).
+`vehicleToVehicle` lance deux véhicules l'un contre l'autre : n'importe lequel des quatre contre n'importe quel autre,
+chacun à sa vitesse, avec un recouvrement total ou partiel (les côtés conducteur se rencontrent), et chacun avec sa
+propre attitude (voir plus bas).
 
 ```sh
 build/release/bin/impactsim run --scenario vehicleToVehicle --vehicle cityCar --opponent suv --speed 50 --opponent-speed 30
 ```
 
-Chaque véhicule a son propre solveur. Les deux se rencontrent sur un plan perpendiculaire à leur trajectoire, que chacun
-voit comme une barrière rigide couvrant la largeur qu'ils partagent ; ce plan est léger et se déplace selon la différence
-des deux réactions, de sorte que les véhicules échangent leur quantité de mouvement à travers lui. Chaque structure est
-calculée dans le repère de ce plan, où sa barrière est immobile, avec la force d'inertie du repère appliquée à chaque
-nœud. Le bilan donne, pour les deux véhicules, la variation de vitesse, le pic de décélération et l'écrasement, ainsi que
-la conservation de la quantité de mouvement et de l'énergie.
+Chaque véhicule a son propre solveur. Les deux se rencontrent sur une surface rigide située à mi-chemin entre leurs deux
+faces avant, que chacun voit comme un obstacle. Cette surface est relevée une fois, avant le choc, selon la direction du
+mouvement : là où les deux véhicules présentent une face, elle passe à mi-distance des deux peaux ; là où un seul en
+présente une, il n'y a rien. Deux faces en miroir donnent un plan ; un nez relevé donne une rampe qui recule au-dessus
+du capot du véhicule le plus bas, et sur laquelle le premier monte. La surface est légère et se déplace le long de la
+trajectoire selon la différence des deux réactions, de sorte que les véhicules échangent leur quantité de mouvement à
+travers elle. Chaque structure est calculée dans le repère de cette surface, où son obstacle est immobile, avec la force
+d'inertie du repère appliquée à chaque nœud. Le bilan donne, pour les deux véhicules, la variation de vitesse, le pic de
+décélération et l'écrasement, ainsi que la conservation de la quantité de mouvement et de l'énergie.
 
 Deux véhicules identiques à la même vitesse donnent ce que donne un seul contre un mur rigide, et les variations de
-vitesse sont dans le rapport inverse des masses : les tests vérifient les deux, avec chacune des quatre méthodes. Ce que
-le plan laisse de côté est ce qu'une face plane et rigide ne peut pas faire : un véhicule qui passe par-dessus ou
-par-dessous l'autre, un longeron de l'un qui pénètre entre ceux de l'autre, et tout choc qui n'est pas frontal. Les
+vitesse sont dans le rapport inverse des masses : les tests vérifient les deux, avec chacune des quatre méthodes. Les
 mannequins sont dans le premier véhicule uniquement.
+
+## Attitude des véhicules
+
+Chaque véhicule peut recevoir deux angles avant le choc, dans tous les scénarios :
+
+- un **azimut**, de -45 à 45 degrés : le véhicule est tourné autour de la verticale par rapport à la trajectoire qu'il
+  continue de suivre, nez vers la gauche si l'angle est positif, comme un véhicule en dérapage ;
+- une **élévation**, de -10 à 15 degrés : son nez est relevé autour des roues arrière si elle est positive, comme sur une
+  bosse, ou plonge autour des roues avant si elle est négative, comme sous un freinage appuyé. La vitesse reste
+  horizontale.
+
+```sh
+build/release/bin/impactsim run --scenario vehicleToVehicle --elevation 8 --opponent-elevation -3
+build/release/bin/impactsim run --scenario fullWidthFrontal --azimuth 20
+```
+
+Avec l'élévation, un véhicule passe au-dessus de l'autre : le nez relevé franchit le capot de l'adversaire et le remonte
+jusqu'au pare-brise, que le modèle de vitrage brise alors. Avec la méthode masses-ressorts, deux berlines à 50 km/h
+chacune relèvent 46 g et 369 mm d'écrasement à plat ; avec un nez relevé de 8 degrés, ce véhicule relève 28 g, met deux
+fois plus de temps à s'arrêter et parcourt 0,71 m après le contact, sur son adversaire. Le modèle à masses concentrées, qui
+ne connaît qu'une direction, écrase chaque colonne de la structure à partir du moment où l'obstacle l'atteint, de sorte
+qu'il montre lui aussi ce qui passe au-dessus et ce qui est retenu.
+
+Ce que cela laisse de côté : la surface garde la forme qu'elle avait avant le choc et ne suit pas les structures qui se
+plient ; elle ne se déplace que le long de la trajectoire, si bien que les véhicules échangent leur quantité de mouvement
+dans cette direction et non latéralement ni verticalement (ce que l'un appuie sur l'autre est repris par la surface, non
+par la suspension du véhicule du dessous) ; et une partie d'un véhicule qui dépasse le bord de la surface ne rencontre
+rien de l'autre. Un longeron de l'un qui pénètre entre ceux de l'autre n'est pas modélisé non plus.
 
 ## Interface
 
@@ -296,9 +330,11 @@ répertoire `ui` devant ceux qui sont embarqués.
   garde sa raideur, et l'autre mannequin la trouve encore entière. Chaque mannequin connaît la vitre à côté de lui et le
   pare-brise ; il ne peut pas sortir par une autre ouverture, et le véhicule adverse n'est pas un obstacle pour un corps
   sorti.
-- Deux véhicules se rencontrent sur un plan rigide : ni chevauchement ni encastrement, pas d'imbrication des structures,
-  chocs frontaux uniquement, pas de mannequins dans le véhicule adverse. Dans l'interface, la caméra qui suit le véhicule
-  suit le premier.
+- Deux véhicules se rencontrent sur une surface rigide tracée avant le choc à mi-chemin de leurs faces avant : elle
+  permet à l'un de monter sur l'autre, mais ne suit pas les structures qui se plient, ne transmet la quantité de
+  mouvement que le long de la trajectoire, et laisse de côté l'imbrication des structures. Les véhicules roulent l'un
+  vers l'autre sur une même ligne : pas de choc de côté ni par l'arrière. Pas de mannequins dans le véhicule adverse.
+  Dans l'interface, la caméra qui suit le véhicule suit le premier.
 - Sous Windows et macOS, l'intégration continue compile et teste le calcul, mais n'exécute pas le rendu et n'ouvre pas
   la fenêtre (pas de pilote Vulkan sur ses machines) ; les deux sont exercés sous Linux, avec le pilote logiciel
   lavapipe et WebKitGTK sous un affichage virtuel.
