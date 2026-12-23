@@ -24,6 +24,8 @@ vérifiée par son SHA-256. `-DIMPACTSIM_ENABLE_CACHE=OFF` compile sans cache.
 | Répertoire | Contenu |
 | --- | --- |
 | `src/core` | module `impactsim.core` : algèbre, filtres SAE J211 et critères lésionnels, encodeurs PNG et JPEG |
+| `src/model` | module `impactsim.model` : matériaux, véhicules générés à partir de leurs cotes, obstacles, scénarios d'essai |
+| `src/app` | l'exécutable `impactsim` |
 | `tests` | suites de tests, sans bibliothèque tierce |
 | `cmake` | `import std;`, cache de compilation, avertissements |
 
