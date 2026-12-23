@@ -6,6 +6,15 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# An upstream LLVM on macOS, unlike the Clang of Xcode, does not know where the SDK is: without it neither the compiler
+# nor its dependency scanner finds the headers of the system.
+if(CMAKE_HOST_APPLE AND NOT CMAKE_OSX_SYSROOT AND NOT DEFINED ENV{SDKROOT})
+    execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE impactsim_sdk OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(impactsim_sdk)
+        set(CMAKE_OSX_SYSROOT "${impactsim_sdk}" CACHE PATH "The macOS SDK")
+    endif()
+endif()
+
 project(ImpactSim
     VERSION 0.1.0
     DESCRIPTION "Vehicle crash simulation: explicit finite elements, mass-spring networks, crash-test dummies, Vulkan rendering"
