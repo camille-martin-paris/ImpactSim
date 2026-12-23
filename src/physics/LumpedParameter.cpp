@@ -152,6 +152,11 @@ public:
             started = true;
         }
         std::array<double, 3> force{};
+        rigidlyHeld = 0;
+        impulse = {};
+        const std::array<double, 3> speedBefore = speed;
+        for (std::size_t i = 0; i < 3; ++i)
+            force[i] = masses[i] * frameAcceleration.x;
         const double a = structure.advance(travel[2] - travel[0]);
         force[0] += a;
         force[2] -= a;
@@ -181,8 +186,10 @@ public:
             } else {
                 // What the front mass still carried is lost in the impact.
                 impactLoss += 0.5 * masses[0] * speed[0] * speed[0];
+                impulse = {-masses[0] * speed[0], 0, 0};
                 wall = force[0];
                 speed[0] = 0;
+                rigidlyHeld = masses[0];
             }
         } else {
             speed[0] += force[0] / masses[0] * dt;
@@ -198,6 +205,9 @@ public:
             speed[1] = speed[2];
             travel[1] = travel[2];
         }
+        // The inertial force of the frame works along the mean velocity of the step.
+        for (std::size_t i = 0; i < 3; ++i)
+            frameWork += masses[i] * frameAcceleration.x * 0.5 * (speedBefore[i] + speed[i]) * dt;
         now += dt;
         obstacleReaction = {-wall, 0, 0};
         if (!crush.empty())
@@ -218,7 +228,14 @@ public:
         }
         result.contact = impactLoss;
         result.barrier = crushEnergy;
+        result.frame = frameWork;
         return result;
+    }
+
+    [[nodiscard]] Vec3 momentum() const override {
+        if (!started)
+            return StructuralSolver::momentum();
+        return {masses[0] * speed[0] + masses[1] * speed[1] + masses[2] * speed[2], 0, 0};
     }
 
     void nodalFields(std::span<float> plasticStrain, std::span<float> stress) const override {

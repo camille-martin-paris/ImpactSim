@@ -14,7 +14,7 @@ int main() {
 
     suite.test("the catalogue lists what the interface offers", [&] {
         const std::string catalogue = backend.catalogue();
-        for (const std::string_view name : {"fullWidthFrontal", "sidePole", "cityCar", "van", "finiteElement", "positionBased", "wireframe", "realistic", "hic15"})
+        for (const std::string_view name : {"fullWidthFrontal", "sidePole", "vehicleToVehicle", "opponentSpeed", "cityCar", "van", "finiteElement", "positionBased", "wireframe", "realistic", "hic15"})
             suite.check(has(catalogue, name), std::string(name));
         suite.check(catalogue.front() == '{' && catalogue.back() == '}', "one JSON object");
     });
@@ -26,7 +26,7 @@ int main() {
         for (int i = 0; i < 600 && !has(status = backend.status(), "\"state\":\"done\""); ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         suite.check(has(status, "\"state\":\"done\""), "done");
-        suite.check(has(status, "\"scenario\":[1,0,0,56,0.4,0.12,0.15,1,1,0,1,0,1]"), "the scenario asked: " + status.substr(0, 200));
+        suite.check(has(status, "\"scenario\":[1,0,0,56,0.4,0.12,0.15,1,1,0,1,0,1,1,50]"), "the scenario asked: " + status.substr(0, 200));
         suite.check(has(status, "\"frames\":121"), "a frame every millisecond");
         const std::string results = backend.results();
         suite.check(has(results, "\"seat\":\"driver\"") && has(results, "\"seat\":\"passenger\""), "two dummies");
@@ -36,10 +36,24 @@ int main() {
                     "balanced JSON");
     });
 
+    suite.test("two vehicles run against each other", [&] {
+        // A city car at 50 km/h against a van at 40 km/h, lumped parameters, half an overlap, driver alone.
+        backend.run({6, 0, 0, 50, 0.5, 0.10, 0.15, 1, 1, 1, 0, 1, 1, 3, 40});
+        std::string status;
+        for (int i = 0; i < 600 && !has(status = backend.status(), "\"state\":\"done\""); ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        suite.check(has(status, "\"state\":\"done\""), "done");
+        suite.check(has(status, "\"scenario\":[6,0,0,50,0.5,0.1,0.15,1,1,1,0,1,1,3,40]"), "the scenario asked: " + status.substr(0, 200));
+        suite.check(has(status, "\"opponentVelocityChange\":") && !has(status, "\"opponentVelocityChange\":0,"), "the opponent is reported");
+        const std::string results = backend.results();
+        suite.check(has(results, "\"opponentVelocity\":[") && has(results, "\"opponentAcceleration\":["), "its channels too");
+        suite.check(!has(results, "nan") && !has(results, "inf"), "numbers only");
+    });
+
     suite.test("values out of range are brought back", [&] {
         backend.run({99, -4, 0, 1e9, std::numeric_limits<double>::quiet_NaN(), 50, 0.0001});
         const std::string status = backend.status();
-        suite.check(has(status, "\"scenario\":[5,0,0,130,"), "kinds and speed are clamped: " + status.substr(0, 260));
+        suite.check(has(status, "\"scenario\":[6,0,0,130,"), "kinds and speed are clamped: " + status.substr(0, 260));
         suite.check(has(status, ",0.3,0.06,"), "duration and mesh size are clamped");
     });
 

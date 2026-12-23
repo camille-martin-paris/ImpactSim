@@ -975,8 +975,10 @@ struct Renderer::State {
         batches.clear();
         const DrawConstants plain{{1, 1, 1, 1}, {0, 0, 0, 0}};
 
-        // The vehicle.
+        // The vehicle, and its opponent if it has one: each deforms relative to its own passenger cell.
         const double range = fringeRange(options).first;
+        const std::uint32_t opponentFirst = scene.opponent ? scene.opponent->firstNode : ~0u;
+        const auto cabinOf = [&](std::uint32_t node) -> const Pose& { return node >= opponentFirst ? frame.opponentCabin : frame.cabin; };
         const auto vehicleFirst = static_cast<std::uint32_t>(vertices.size());
         for (std::size_t v = 0; v < vertexNode.size(); ++v) {
             const std::uint32_t node = vertexNode[v];
@@ -987,7 +989,7 @@ struct Renderer::State {
             else if (mode == RenderMode::stress)
                 scalar = static_cast<float>(frame.stress[node] / range);
             else if (mode == RenderMode::deformation)
-                scalar = static_cast<float>(length(Vec3(position) - frame.cabin.rotation.rotate(mesh.nodes[node]) - frame.cabin.position) / range);
+                scalar = static_cast<float>(length(Vec3(position) - cabinOf(node).rotation.rotate(mesh.nodes[node]) - cabinOf(node).position) / range);
             int material = steel;
             std::array<std::uint8_t, 4> colour{90, 200, 255, 255};
             if (vertexPart[v] != ~0u) {
@@ -1032,8 +1034,8 @@ struct Renderer::State {
 
         const auto vehicleOpaque = static_cast<std::uint32_t>(indices.size()) - opaqueFirst;
 
-        // The obstacle.
-        if (options.obstacle) {
+        // The obstacle; the plane where two vehicles meet is not one to show.
+        if (options.obstacle && !scene.opponent) {
             const Obstacle& obstacle = scene.obstacle;
             const std::array<std::uint8_t, 4> grey{186, 184, 178, 255};
             switch (obstacle.kind) {

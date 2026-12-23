@@ -29,9 +29,10 @@ int usage() {
     std::println("usage: impactsim [ui] [--browser | --serve] [--port <n>] [--ui <directory>]    the interface: in its window, in the browser, or only served");
     std::println("       impactsim model|run|render [options]");
     std::println("  --vehicle cityCar|sedan|suv|van");
-    std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall");
+    std::println("  --scenario fullWidthFrontal|offsetDeformable|smallOverlap|frontalPole|sidePole|obliqueWall|vehicleToVehicle");
     std::println("  --solver lumpedParameter|massSpring|finiteElement|positionBased");
-    std::println("  --speed <km/h>  --mesh <metres>  --duration <seconds>");
+    std::println("  --speed <km/h>  --overlap <0.1 to 1>  --mesh <metres>  --duration <seconds>");
+    std::println("  --opponent cityCar|sedan|suv|van  --opponent-speed <km/h>   the other vehicle of vehicleToVehicle");
     std::println("  --obj <file>    the mesh (model) or its last state (run) as Wavefront OBJ");
     std::println("  --csv <file>    time histories of a run");
     std::println("  --dummies <file>  positions of the bodies of the dummies, frame by frame, as CSV");
@@ -71,7 +72,8 @@ int main(int argc, char** argv) {
     RenderOptions view;
     double viewTime = 0.06;
     int sequence = 1;
-    std::optional<double> speed, duration;
+    std::optional<double> speed, duration, overlap, opponentSpeed;
+    std::optional<VehicleKind> opponent;
     for (std::size_t i = 1; i < arguments.size(); ++i) {
         const auto value = [&]() -> std::string_view { return i + 1 < arguments.size() ? arguments[++i] : std::string_view{}; };
         if (arguments[i] == "--vehicle") {
@@ -80,7 +82,7 @@ int main(int argc, char** argv) {
                 return usage();
             scenario.vehicle = *kind;
         } else if (arguments[i] == "--scenario") {
-            const auto kind = parseKind<ScenarioKind>(value(), 6);
+            const auto kind = parseKind<ScenarioKind>(value(), scenarioKindCount);
             if (!kind)
                 return usage();
             const VehicleKind vehicle = scenario.vehicle;
@@ -99,6 +101,14 @@ int main(int argc, char** argv) {
             scenario.solver = *kind;
         } else if (arguments[i] == "--speed") {
             speed = kilometresPerHour(std::atof(std::string(value()).c_str()));
+        } else if (arguments[i] == "--overlap") {
+            overlap = std::clamp(std::atof(std::string(value()).c_str()), 0.1, 1.0);
+        } else if (arguments[i] == "--opponent") {
+            opponent = parseKind<VehicleKind>(value(), 4);
+            if (!opponent)
+                return usage();
+        } else if (arguments[i] == "--opponent-speed") {
+            opponentSpeed = kilometresPerHour(std::atof(std::string(value()).c_str()));
         } else if (arguments[i] == "--duration") {
             duration = std::atof(std::string(value()).c_str());
         } else if (arguments[i] == "--sequence") {
@@ -148,6 +158,12 @@ int main(int argc, char** argv) {
         scenario.speed = *speed;
     if (duration)
         scenario.duration = *duration;
+    if (overlap)
+        scenario.overlap = *overlap;
+    if (opponent)
+        scenario.opponent = *opponent;
+    if (opponentSpeed)
+        scenario.opponentSpeed = *opponentSpeed;
     const auto save = [](const std::string& path, const std::string& text) {
         if (writeFile(path, std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())))
             return true;
@@ -229,6 +245,11 @@ int main(int argc, char** argv) {
         std::println("velocity change {:.1f} km/h, rebound {:.1f} km/h, peak barrier force {:.0f} kN, energy balance within {:.1f} %",
                      toKilometresPerHour(summary.velocityChange), toKilometresPerHour(summary.reboundVelocity), summary.peakBarrierForce / 1000,
                      summary.energyError * 100);
+        if (simulation.scene().opponent)
+            std::println("opponent ({}, {:.0f} kg, {:.1f} km/h): velocity change {:.1f} km/h, peak deceleration {:.1f} g, crush {:.0f} mm; momentum within {:.2f} %",
+                         simulation.scene().opponent->vehicle.spec.name, simulation.scene().opponent->vehicle.mesh.totalMass(),
+                         toKilometresPerHour(scenario.opponentSpeed), toKilometresPerHour(summary.opponentVelocityChange), summary.opponentPeakDeceleration,
+                         summary.opponentCrush * 1000, summary.momentumError * 100);
         std::vector<Occupant> occupants;
         const std::array setups{scenario.driver, scenario.passenger};
         for (std::size_t seat = 0; seat < setups.size(); ++seat)

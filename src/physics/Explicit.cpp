@@ -378,10 +378,15 @@ void ExplicitSolver::step() {
     }
     contactWork -= 0.5 * work * dt;
     const Vec3 gravity = options.gravity ? Vec3{0, 0, -standardGravity} : Vec3{};
+    double framePower = 0;
     for (std::size_t i = 0; i < x.size(); ++i) {
-        v[i] += (f[i] / mass[i] + gravity) * dt;
+        // The inertial force of the frame works along the mean velocity of the step.
+        const Vec3 before = v[i];
+        v[i] += (f[i] / mass[i] + gravity + frameAcceleration) * dt;
         x[i] += v[i] * dt;
+        framePower += 0.5 * mass[i] * dot(frameAcceleration, before + v[i]);
     }
+    frameWork += framePower * dt;
     now += dt;
     obstacleReaction = contact->reaction();
     const auto barrier = contact->barrierCrush();
@@ -392,6 +397,7 @@ Energies ExplicitSolver::energies() const {
     Energies result = energy;
     result.kinetic = 0;
     result.external = 0;
+    result.frame = frameWork;
     for (std::size_t i = 0; i < x.size(); ++i) {
         result.kinetic += 0.5 * mass[i] * lengthSquared(v[i]);
         if (options.gravity)

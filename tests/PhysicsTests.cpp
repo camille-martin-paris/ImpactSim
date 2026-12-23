@@ -135,5 +135,77 @@ int main() {
         suite.check(b.summary().initialEnergy > 4 * a.summary().initialEnergy, "energy grows with the square of speed");
     });
 
+    suite.test("two identical vehicles head-on at the same speed fare as one against a rigid wall", [&] {
+        for (const SolverKind solver : solvers) {
+            Scenario wall = coarse(ScenarioKind::fullWidthFrontal, solver);
+            Scenario pair = coarse(ScenarioKind::vehicleToVehicle, solver);
+            wall.duration = pair.duration = 0.12;
+            Simulation one(wall), two(pair);
+            while (one.advance(10.0)) {
+            }
+            while (two.advance(10.0)) {
+            }
+            const Summary a = one.summary(), b = two.summary();
+            const std::string_view method = name(solver);
+            suite.check(!two.diverged(), std::format("{}: stable", method));
+            suite.near(b.dynamicCrush, a.dynamicCrush, 0.03 * a.dynamicCrush + 0.005, std::format("{}: the same crush", method));
+            suite.near(b.velocityChange, a.velocityChange, 0.03 * a.velocityChange, std::format("{}: the same change of velocity", method));
+            suite.near(b.opponentVelocityChange, b.velocityChange, 0.02 * b.velocityChange, std::format("{}: the opponent mirrors the vehicle", method));
+            suite.check(b.momentumError < 0.01, std::format("{}: momentum is kept ({:.2f} %)", method, b.momentumError * 100));
+            const Scene& scene = two.scene();
+            suite.check(scene.opponent && scene.vehicle.mesh.nodes.size() == scene.opponent->first.nodes.size() + scene.opponent->vehicle.mesh.nodes.size(),
+                        std::format("{}: the scene holds both vehicles", method));
+            suite.check(two.frames().back().positions.size() == scene.vehicle.mesh.nodes.size() && two.triangleFailure().size() == scene.vehicle.mesh.triangles.size(),
+                        std::format("{}: and so do the frames", method));
+        }
+    });
+
+    suite.test("a light vehicle against a heavy one takes the larger change of velocity", [&] {
+        for (const SolverKind solver : solvers) {
+            Scenario scenario = coarse(ScenarioKind::vehicleToVehicle, solver);
+            scenario.vehicle = VehicleKind::cityCar;
+            scenario.opponent = VehicleKind::suv;
+            scenario.speed = kilometresPerHour(50);
+            scenario.opponentSpeed = kilometresPerHour(30);
+            Simulation simulation(scenario);
+            while (simulation.advance(10.0)) {
+            }
+            const Summary summary = simulation.summary();
+            const Scene& scene = simulation.scene();
+            const std::string_view method = name(solver);
+            const double light = scene.opponent->first.totalMass(), heavy = scene.opponent->vehicle.mesh.totalMass();
+            suite.check(!simulation.diverged(), std::format("{}: stable", method));
+            // Momentum: the changes of velocity are in the inverse ratio of the masses.
+            suite.near(summary.velocityChange / summary.opponentVelocityChange, heavy / light, 0.08 * heavy / light,
+                       std::format("{}: changes of velocity in the inverse ratio of the masses", method));
+            suite.check(summary.momentumError < 0.03, std::format("{}: momentum is kept ({:.2f} %)", method, summary.momentumError * 100));
+            suite.check(summary.energyError < 0.03, std::format("{}: energy is accounted for ({:.1f} %)", method, summary.energyError * 100));
+            // Both end near the velocity of their centre of mass, less the rebound.
+            const double common = (light * scenario.speed - heavy * scenario.opponentSpeed) / (light + heavy);
+            const Channels& channels = simulation.channels();
+            const auto stop = static_cast<std::size_t>(summary.timeOfZeroVelocity / channels.period);
+            suite.check(summary.timeOfZeroVelocity > 0.02, std::format("{}: the vehicles reach a common velocity", method));
+            // The powertrain and the front end do not have it yet: the passenger cell is within a metre and a half per second.
+            suite.near(channels.velocity[stop], common, 1.5, std::format("{}: which is near that of their centre of mass, m/s", method));
+            suite.check(summary.dynamicCrush > 0.10 && summary.opponentCrush > 0.10, std::format("{}: both vehicles crush", method));
+        }
+    });
+
+    suite.test("an offset between two vehicles turns them", [&] {
+        Scenario scenario = coarse(ScenarioKind::vehicleToVehicle, SolverKind::massSpring);
+        scenario.overlap = 0.4;
+        Simulation simulation(scenario);
+        while (simulation.advance(10.0)) {
+        }
+        const Scene& scene = simulation.scene();
+        suite.check(!simulation.diverged(), "stable");
+        suite.check(scene.opponent->lateral > 0.5, "the opponent stands to the left of the vehicle");
+        const Frame& last = simulation.frames().back();
+        const double here = 2 * std::asin(std::clamp(last.cabin.rotation.z, -1.0, 1.0)), there = 2 * std::asin(std::clamp(last.opponentCabin.rotation.z, -1.0, 1.0));
+        suite.check(std::abs(here) > 0.02, std::format("the vehicle yaws ({:.3f} rad)", here));
+        suite.check(here * there > 0, std::format("and its opponent yaws the same way, as two bodies that hook each other do ({:.3f} rad)", there));
+        suite.check(simulation.summary().momentumError < 0.05, std::format("momentum is kept ({:.2f} %)", simulation.summary().momentumError * 100));
+    });
+
     return suite.result();
 }

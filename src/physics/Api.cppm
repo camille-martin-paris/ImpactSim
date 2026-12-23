@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The mechanics of a crash: four structural solvers behind one interface, the contact with obstacles, and the simulation
+// The mechanics of a crash: four structural solvers behind one interface, the contact with obstacles or with another vehicle, and the simulation
 // that runs a scenario and records what a post-processor shows.
 export module impactsim.physics:api;
 
@@ -20,9 +20,10 @@ struct Energies {
     double contact = 0;      ///< dissipated by friction and contact damping
     double damping = 0;      ///< dissipated by the numerical damping of the structure
     double external = 0;     ///< work of gravity
+    double frame = 0;        ///< work of the inertial force of an accelerated frame of computation
     [[nodiscard]] double internal() const { return elastic + plastic; }
     /// Everything accounted for: equals the initial kinetic energy when the energy balance is exact.
-    [[nodiscard]] double total() const { return kinetic + elastic + plastic + barrier + contact + damping - external; }
+    [[nodiscard]] double total() const { return kinetic + elastic + plastic + barrier + contact + damping - external - frame; }
 };
 
 struct SolverOptions {
@@ -66,6 +67,23 @@ public:
     /// Mass moved between nodes so that the time step is stable, as a fraction of the total mass.
     [[nodiscard]] double redistributedMass() const { return massMoved; }
 
+    // A structure may be computed in a frame that accelerates, such as that of a barrier that moves: it then sees its
+    // obstacle at rest, and every node the same inertial acceleration.
+    /// The acceleration every node takes from the frame, opposite to that of the frame, until set again.
+    void setFrameAcceleration(const Vec3& acceleration) { frameAcceleration = acceleration; }
+    /// Mass that the obstacle held rigidly during the last step: its reaction changes at once with the acceleration of the
+    /// frame, by this mass times it. Zero for a solver whose contact is a penalty.
+    [[nodiscard]] double heldMass() const { return rigidlyHeld; }
+    /// Impulse the obstacle gave during the last step beyond its reported force, N s: a mass stopped dead on it.
+    [[nodiscard]] Vec3 obstacleImpulse() const { return impulse; }
+    /// Momentum in the frame of computation, kg m/s.
+    [[nodiscard]] virtual Vec3 momentum() const {
+        Vec3 sum;
+        for (std::size_t i = 0; i < v.size(); ++i)
+            sum += v[i] * mass[i];
+        return sum;
+    }
+
     void setVelocity(const Vec3& velocity) { std::ranges::fill(v, velocity); }
     void setVelocity(std::size_t node, const Vec3& velocity) { v[node] = velocity; }
     void setPosition(std::size_t node, const Vec3& position) { x[node] = position; }
@@ -79,6 +97,10 @@ protected:
     std::vector<float> failure;
     std::vector<float> crush;
     double massMoved = 0;
+    Vec3 frameAcceleration;
+    double frameWork = 0;
+    double rigidlyHeld = 0;
+    Vec3 impulse;
 };
 
 std::unique_ptr<StructuralSolver> makeSolver(const Mesh& mesh, const SolverOptions& options);
@@ -99,6 +121,7 @@ struct Frame {
     std::vector<float> stress;         ///< per node, Pa
     std::vector<float> barrierCrush;   ///< per cell of a deformable barrier, m
     Pose cabin;                        ///< the passenger cell, relative to its pose before the impact
+    Pose opponentCabin;                ///< that of the opponent, in a vehicle-to-vehicle impact
 };
 
 /// Time histories sampled every `period` seconds.
@@ -107,7 +130,10 @@ struct Channels {
     std::vector<double> velocity;        ///< of the passenger cell along X, m/s
     std::vector<double> acceleration;    ///< of the passenger cell along X, g, unfiltered
     std::vector<double> displacement;    ///< of the passenger cell along X since the start, m
-    std::vector<double> barrierForce;    ///< N, along X
+    std::vector<double> barrierForce;    ///< N, along X; between the two vehicles in a vehicle-to-vehicle impact
+    std::vector<double> opponentVelocity;      ///< of the passenger cell of the opponent along X, m/s; empty without one
+    std::vector<double> opponentAcceleration;  ///< g, unfiltered, positive when it is slowed
+    std::vector<double> interfaceTravel;       ///< of the plane where two vehicles meet, m
     std::vector<double> kineticEnergy, internalEnergy, dissipatedEnergy, totalEnergy;  ///< J
 
     [[nodiscard]] std::size_t size() const { return velocity.size(); }
@@ -120,7 +146,11 @@ struct Summary {
     double dynamicCrush = 0;        ///< m, largest travel of the passenger cell after first contact
     double velocityChange = 0;      ///< m/s, including the rebound
     double reboundVelocity = 0;     ///< m/s
-    double timeOfZeroVelocity = 0;  ///< s
+    double timeOfZeroVelocity = 0;  ///< s; with an opponent, when the two vehicles have the same velocity
+    double opponentVelocityChange = 0;    ///< m/s
+    double opponentPeakDeceleration = 0;  ///< g, CFC 60
+    double opponentCrush = 0;             ///< m
+    double momentumError = 0;             ///< largest relative drift of the momentum of two vehicles along X
     double peakBarrierForce = 0;    ///< N, CFC 60
     double energyError = 0;         ///< largest relative drift of the energy balance
     double redistributedMass = 0;   ///< fraction of the mass
